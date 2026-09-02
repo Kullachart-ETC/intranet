@@ -152,6 +152,7 @@ async function initDB() {
     );
     ALTER TABLE users ADD COLUMN IF NOT EXISTS attendance_site_id INTEGER;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS attendance_tracking BOOLEAN DEFAULT false;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS can_view_leave_report BOOLEAN DEFAULT false;
     CREATE TABLE IF NOT EXISTS attendance_logs (
       id SERIAL PRIMARY KEY,
       user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
@@ -430,6 +431,15 @@ function requireAdmin(req, res, next) {
   if (req.session && req.session.user && req.session.user.role === 'admin') return next();
   res.status(403).json({ error: 'เฉพาะ Admin เท่านั้น' });
 }
+// เข้าดูรายงานการลาได้ถ้าเป็น admin หรือถูก admin เปิดสิทธิ์ can_view_leave_report ไว้ให้เป็นรายคน
+// (สิทธิ์แคบกว่า admin เต็มรูปแบบ — ไม่ได้จัดการผู้ใช้/ระบบได้ แค่ดู/export รายงานการลา)
+async function requireLeaveReportAccess(req, res, next) {
+  if (!req.session || !req.session.user) return res.status(401).json({ error: 'กรุณาเข้าสู่ระบบ' });
+  if (req.session.user.role === 'admin') return next();
+  const r = await pool.query('SELECT can_view_leave_report FROM users WHERE id=$1', [req.session.user.id]);
+  if (r.rows[0]?.can_view_leave_report) return next();
+  res.status(403).json({ error: 'ไม่มีสิทธิ์เข้าถึงรายงานการลา' });
+}
 
 // ======== AUTH ========
 app.get('/login', (req, res) => {
@@ -484,9 +494,9 @@ app.get('/api/me', async (req, res) => {
   try {
     const r = await pool.query('SELECT COUNT(*) FROM users WHERE manager_id=$1', [req.session.user.id]);
     const is_manager = parseInt(r.rows[0].count) > 0;
-    // query สดทุกครั้งเพราะ admin อาจเพิ่งเปิด/ปิด attendance_tracking ระหว่างที่ session ยังอยู่
-    const att = await pool.query('SELECT attendance_tracking, attendance_site_id FROM users WHERE id=$1', [req.session.user.id]);
-    res.json({ ...req.session.user, is_manager, attendance_tracking: att.rows[0]?.attendance_tracking || false, attendance_site_id: att.rows[0]?.attendance_site_id || null });
+    // query สดทุกครั้งเพราะ admin อาจเพิ่งเปิด/ปิด attendance_tracking/can_view_leave_report ระหว่างที่ session ยังอยู่
+    const att = await pool.query('SELECT attendance_tracking, attendance_site_id, can_view_leave_report FROM users WHERE id=$1', [req.session.user.id]);
+    res.json({ ...req.session.user, is_manager, attendance_tracking: att.rows[0]?.attendance_tracking || false, attendance_site_id: att.rows[0]?.attendance_site_id || null, can_view_leave_report: att.rows[0]?.can_view_leave_report || false });
   } catch(e) {
     res.json(req.session.user);
   }
@@ -502,8 +512,13 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // ======== API USERS ========
 app.get('/api/users', requireLogin, requireAdmin, async (req, res) => {
-  const r = await pool.query('SELECT id,username,name,dept,role,email,manager_id,start_date,annual_leave_quota,position,tel_ext,org_site,org_level,active_session_id,attendance_tracking,attendance_site_id FROM users ORDER BY id');
+  const r = await pool.query('SELECT id,username,name,dept,role,email,manager_id,start_date,annual_leave_quota,position,tel_ext,org_site,org_level,active_session_id,attendance_tracking,attendance_site_id,can_view_leave_report FROM users ORDER BY id');
   res.json(r.rows);
+});
+// เปิด/ปิดสิทธิ์ดูรายงานการลาให้ user รายคน (ไม่ใช่ admin เต็มรูปแบบ แค่ดู/export รายงานการลาได้)
+app.put('/api/users/:id/leave-report-access', requireLogin, requireAdmin, async (req, res) => {
+  await pool.query('UPDATE users SET can_view_leave_report=$1 WHERE id=$2', [!!req.body.can_view_leave_report, req.params.id]);
+  res.json({ ok: true });
 });
 // เปิด/ปิดการเช็คอิน-เอาท์ให้ user รายคน + ผูกสาขาที่สังกัด
 app.put('/api/users/:id/attendance', requireLogin, requireAdmin, async (req, res) => {
@@ -910,7 +925,7 @@ app.get('/api/leave/all', requireLogin, requireAdmin, async (req, res) => {
   res.json(r.rows);
 });
 
-app.get('/api/leave/report-list', requireLogin, requireAdmin, async (req, res) => {
+app.get('/api/leave/report-list', requireLogin, requireLeaveReportAccess, async (req, res) => {
   try {
     const { leave_type, date_from, date_to, status, dept } = req.query;
     const conds = [], params = [];
@@ -1058,7 +1073,7 @@ app.put('/api/leave/:id/approve', requireLogin, async (req, res) => {
 });
 
 // รายงานสรุปการลา (Admin)
-app.get('/api/leave/report', requireLogin, requireAdmin, async (req, res) => {
+app.get('/api/leave/report', requireLogin, requireLeaveReportAccess, async (req, res) => {
   const year = req.query.year || new Date().getFullYear();
   const r = await pool.query(`
     SELECT u.dept,
@@ -1889,7 +1904,7 @@ app.post('/api/admin/seed-leave-test', requireLogin, requireAdmin, async (req, r
 
 
 // ======== GET /api/admin/leave-list-excel ========
-app.get('/api/admin/leave-list-excel', requireLogin, requireAdmin, async (req, res) => {
+app.get('/api/admin/leave-list-excel', requireLogin, requireLeaveReportAccess, async (req, res) => {
   try {
     const XLSX = require('xlsx');
     const { type, dept, status, from, to } = req.query;
