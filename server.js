@@ -1,10 +1,19 @@
 const express = require('express');
 const session = require('express-session');
 const bcrypt = require('bcryptjs');
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
 const path = require('path');
 const nodemailer = require('nodemailer');
 const zlib = require('zlib');
+
+// TIMESTAMP columns (OID 1114) throughout this app hold naive "Thai wall-clock" digits with
+// no real timezone attached (e.g. leave start/end times are built as plain "YYYY-MM-DDTHH:MM:SS"
+// strings on the client and stored as-is). pg's default parser turns that into a JS Date object,
+// and Date objects auto-serialize to UTC (a trailing "Z") when a route does res.json(...) --
+// so the browser, correctly reading that "Z" as real UTC, shifts the displayed time by +7h for
+// any Thai user. Returning the raw string instead of a Date object skips that whole detour: the
+// same digits go all the way from submission to display with no implicit timezone re-labeling.
+types.setTypeParser(1114, str => str);
 
 const app = express();
 const pool = new Pool({
