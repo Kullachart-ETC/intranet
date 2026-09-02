@@ -505,8 +505,8 @@ tr:last-child td{border-bottom:none}
       <button class="btn btn-primary" style="background:#0F6E56" onclick="exportLeaveListExcel()">📊 Export Excel</button>
     </div>
     <div class="table-wrap"><table>
-      <thead><tr><th>เลขใบลา</th><th>ชื่อ</th><th>แผนก</th><th>ประเภท</th><th>ตั้งแต่วัน — ถึงวัน (เวลา)</th><th>จำนวนวัน</th><th>สถานะ</th><th>ผู้อนุมัติ</th><th>จัดการ</th></tr></thead>
-      <tbody id="lr-table-body"><tr><td colspan="9" style="text-align:center;color:#aaa">กำลังโหลด...</td></tr></tbody>
+      <thead><tr><th>เลขใบลา</th><th>ชื่อ</th><th>แผนก</th><th>ประเภท</th><th>ตั้งแต่วัน — ถึงวัน (เวลา)</th><th>จำนวนวัน</th><th>สถานะ</th><th>ผู้อนุมัติ</th><th>ทำรายการล่าสุด</th><th>จัดการ</th></tr></thead>
+      <tbody id="lr-table-body"><tr><td colspan="10" style="text-align:center;color:#aaa">กำลังโหลด...</td></tr></tbody>
     </table></div>
     <div style="display:flex;gap:10px;align-items:center;justify-content:center;margin-top:12px">
       <button class="btn btn-sm" onclick="changeLrPage(-1)">‹ ก่อนหน้า</button>
@@ -755,6 +755,26 @@ tr:last-child td{border-bottom:none}
     <div class="modal-footer">
       <button class="btn" onclick="closeModal('edit-leave-modal')">ยกเลิก</button>
       <button class="btn btn-primary" onclick="submitEditLeave()">💾 บันทึก</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="leave-timeline-modal">
+  <div class="modal">
+    <h3>🕒 ประวัติการทำรายการ</h3>
+    <div id="leave-timeline-body"><div class="loading">กำลังโหลด...</div></div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeModal('leave-timeline-modal')">ปิด</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="approval-chain-modal">
+  <div class="modal">
+    <h3>🔗 สายอนุมัติการลา</h3>
+    <div id="approval-chain-body"><div class="loading">กำลังโหลด...</div></div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeModal('approval-chain-modal')">ปิด</button>
     </div>
   </div>
 </div>
@@ -1013,7 +1033,8 @@ function renderMyLeave(){
   });
   if(!leaves.length){$('my-leave-list').innerHTML='<div class="loading">ไม่พบประวัติการลาตามเงื่อนไขที่เลือก</div>';return;}
   const fmtDateTime=dt=>{const d=new Date(dt);return `${d.toLocaleDateString('th-TH')} เวลา ${d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})}`;};
-  $('my-leave-list').innerHTML=leaves.map(l=>`<div class="leave-card"><div class="leave-card-head"><div><div class="leave-no">${l.leave_no}</div><span class="leave-type-badge">${LEAVE_NAMES[l.leave_type]||l.leave_type}</span></div><span class="status-${l.status}">${l.status==='pending'?'รออนุมัติ':l.status==='approved'?'อนุมัติแล้ว':'ไม่อนุมัติ'}</span></div><div class="leave-dates">${fmtDateTime(l.start_datetime)} — ${fmtDateTime(l.end_datetime)}</div><div class="leave-days">${parseFloat(l.days).toFixed(2)} วัน · ${l.reason||'ไม่ระบุเหตุผล'}</div>${l.reject_reason?`<div style="font-size:12px;color:#A32D2D;margin-top:4px">เหตุผล: ${l.reject_reason}</div>`:''
+  const pendingStepTxt=l=>l.status==='pending'&&l.total_steps>1?`รออนุมัติขั้นที่ ${l.current_step}/${l.total_steps}${l.approver_name?` (${l.approver_name})`:''}`:l.status==='pending'?'รออนุมัติ':l.status==='approved'?'อนุมัติแล้ว':'ไม่อนุมัติ';
+  $('my-leave-list').innerHTML=leaves.map(l=>`<div class="leave-card"><div class="leave-card-head"><div><div class="leave-no">${l.leave_no}</div><span class="leave-type-badge">${LEAVE_NAMES[l.leave_type]||l.leave_type}</span></div><span class="status-${l.status}">${pendingStepTxt(l)}</span></div><div class="leave-dates">${fmtDateTime(l.start_datetime)} — ${fmtDateTime(l.end_datetime)}</div><div class="leave-days">${parseFloat(l.days).toFixed(2)} วัน · ${l.reason||'ไม่ระบุเหตุผล'}</div>${l.reject_reason?`<div style="font-size:12px;color:#A32D2D;margin-top:4px">เหตุผล: ${l.reject_reason}</div>`:''
 }${l.status==='pending'?`<div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-primary btn-sm" onclick="openEditLeave(${JSON.stringify(l).split('"').join('&quot;')})">✏️ แก้ไข</button><button class="btn btn-danger btn-sm" onclick="cancelLeave(${l.id})">✕ ยกเลิก</button></div>`:''}</div>`).join('');
 }
 
@@ -1060,7 +1081,7 @@ async function loadPendingLeave(){
   const leaves=await api('/leave/pending');
   setPendingCount(leaves.length);
   if(!leaves.length){$('leave-approve').innerHTML='<div class="loading">ไม่มีใบลารออนุมัติ</div>';return;}
-  $('leave-approve').innerHTML=leaves.map(l=>`<div class="pending-card"><div class="pending-card-head"><div><div class="pending-name">${l.user_name}</div><div class="pending-dept">${l.dept} · ${l.leave_no}</div></div><span class="leave-type-badge">${LEAVE_NAMES[l.leave_type]||l.leave_type}</span></div><div class="pending-detail">${new Date(l.start_datetime).toLocaleDateString('th-TH')} — ${new Date(l.end_datetime).toLocaleDateString('th-TH')} (${parseFloat(l.days).toFixed(2)} วัน)<br>${l.reason||'ไม่ระบุเหตุผล'}</div><div style="display:flex;gap:8px"><button class="btn btn-primary btn-sm" onclick="approveLeave(${l.id},'approved')">✓ อนุมัติ</button><button class="btn btn-danger btn-sm" onclick="openRejectModal(${l.id})">✗ ไม่อนุมัติ</button></div></div>`).join('');
+  $('leave-approve').innerHTML=leaves.map(l=>`<div class="pending-card"><div class="pending-card-head"><div><div class="pending-name">${l.user_name}</div><div class="pending-dept">${l.dept} · ${l.leave_no}</div></div><span class="leave-type-badge">${LEAVE_NAMES[l.leave_type]||l.leave_type}</span></div>${l.total_steps>1?`<div style="font-size:12px;color:#BA7517;margin:2px 0">ขั้นที่ ${l.current_step}/${l.total_steps}</div>`:''}<div class="pending-detail">${new Date(l.start_datetime).toLocaleDateString('th-TH')} — ${new Date(l.end_datetime).toLocaleDateString('th-TH')} (${parseFloat(l.days).toFixed(2)} วัน)<br>${l.reason||'ไม่ระบุเหตุผล'}</div><div style="display:flex;gap:8px"><button class="btn btn-primary btn-sm" onclick="approveLeave(${l.id},'approved')">✓ อนุมัติ</button><button class="btn btn-danger btn-sm" onclick="openRejectModal(${l.id})">✗ ไม่อนุมัติ</button></div></div>`).join('');
 }
 
 async function approveLeave(id,status){
@@ -1095,12 +1116,12 @@ async function loadLeaveReportList(){
   if(to)qs.set('date_to',to);
   if(status)qs.set('status',status);
   const body=$('lr-table-body');
-  body.innerHTML='<tr><td colspan="9" style="text-align:center;color:#aaa">กำลังโหลด...</td></tr>';
+  body.innerHTML='<tr><td colspan="10" style="text-align:center;color:#aaa">กำลังโหลด...</td></tr>';
   try{
     state.lrRows=await api('/leave/report-list'+(qs.toString()?'?'+qs.toString():''));
     state.lrPage=1;
     renderLrPage();
-  }catch(e){body.innerHTML=`<tr><td colspan="9" style="text-align:center;color:#e24b4a">โหลดไม่สำเร็จ: ${e.message}</td></tr>`;}
+  }catch(e){body.innerHTML=`<tr><td colspan="10" style="text-align:center;color:#e24b4a">โหลดไม่สำเร็จ: ${e.message}</td></tr>`;}
 }
 function clearLeaveReportListFilter(){
   $('lr-from').value='';$('lr-to').value='';$('lr-status').value='';
@@ -1121,10 +1142,26 @@ function renderLrPage(){
   $('lr-count').textContent=`(${rows.length} รายการ)`;
   $('lr-page-label').textContent=`หน้า ${state.lrPage} / ${totalPages}`;
   const body=$('lr-table-body');
-  if(!pageRows.length){body.innerHTML='<tr><td colspan="9" style="text-align:center;color:#aaa">ไม่พบรายการ</td></tr>';return;}
+  if(!pageRows.length){body.innerHTML='<tr><td colspan="10" style="text-align:center;color:#aaa">ไม่พบรายการ</td></tr>';return;}
   const fmtDT=dt=>{const d=new Date(dt);return `${d.toLocaleDateString('th-TH')} ${d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})}`;};
   const statusBadge=s=>s==='pending'?'<span class="status-pending">รออนุมัติ</span>':s==='approved'?'<span class="status-approved">อนุมัติแล้ว</span>':'<span class="status-rejected">ไม่อนุมัติ</span>';
-  body.innerHTML=pageRows.map(l=>`<tr><td><code>${l.leave_no}</code></td><td>${l.user_name||'-'}</td><td>${l.dept||'-'}</td><td>${LEAVE_NAMES[l.leave_type]||l.leave_type}</td><td style="font-size:12px">${fmtDT(l.start_datetime)} — ${fmtDT(l.end_datetime)}</td><td>${parseFloat(l.days||0).toFixed(2)}</td><td>${statusBadge(l.status)}</td><td>${l.approver_name||'-'}</td><td>${l.status==='pending'?`<button class="btn btn-sm btn-danger" onclick="adminDeleteLeave(${l.id||0})">ลบ</button>`:'—'}</td></tr>`).join('');
+  body.innerHTML=pageRows.map(l=>`<tr><td><code>${l.leave_no}</code></td><td>${l.user_name||'-'}</td><td>${l.dept||'-'}</td><td>${LEAVE_NAMES[l.leave_type]||l.leave_type}</td><td style="font-size:12px">${fmtDT(l.start_datetime)} — ${fmtDT(l.end_datetime)}</td><td>${parseFloat(l.days||0).toFixed(2)}</td><td>${statusBadge(l.status)}</td><td>${l.approver_name||'-'}</td><td style="font-size:12px">${l.last_action_by?`${l.last_action_by}<br>${fmtDT(l.last_action_at)}`:'-'}</td><td style="display:flex;gap:4px"><button class="btn btn-sm" onclick="openLeaveTimeline(${l.id})">ประวัติ</button>${l.status==='pending'?`<button class="btn btn-sm btn-danger" onclick="adminDeleteLeave(${l.id||0})">ลบ</button>`:''}</td></tr>`).join('');
+}
+async function openLeaveTimeline(id){
+  const box=$('leave-timeline-body');
+  box.innerHTML='<div class="loading">กำลังโหลด...</div>';
+  openModal('leave-timeline-modal');
+  try{
+    const rows=await api('/leave/'+id+'/timeline');
+    const ACTION_TH={submitted:'ยื่นใบลา',approved:'อนุมัติ',rejected:'ไม่อนุมัติ',edited:'แก้ไขใบลา',cancelled:'ยกเลิกใบลา'};
+    if(!rows.length){box.innerHTML='<div class="loading">ไม่พบประวัติ</div>';return;}
+    box.innerHTML='<ul style="margin:0;padding-left:18px">'+rows.map(r=>{
+      const d=new Date(r.acted_at);
+      const dt=`${d.toLocaleDateString('th-TH')} เวลา ${d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})}`;
+      const stepTxt=r.step_order?` (ขั้นที่ ${r.step_order})`:'';
+      return `<li style="margin-bottom:6px">${ACTION_TH[r.action]||r.action}${stepTxt} โดย <b>${r.actor_name||'-'}</b> — ${dt}</li>`;
+    }).join('')+'</ul>';
+  }catch(e){box.innerHTML=`<div class="loading" style="color:#e24b4a">โหลดไม่สำเร็จ: ${e.message}</div>`;}
 }
 async function adminDeleteLeave(id){
   if(!id||!confirm('ลบใบลานี้?'))return;
@@ -1217,8 +1254,18 @@ function renderUsersPage(){
     const mgr=users.find(x=>x.id===u.manager_id);
     const attCell=ATTENDANCE_ENABLED?`<td style="font-size:12px"><label style="display:flex;align-items:center;gap:4px;white-space:nowrap"><input type="checkbox" id="att-chk-${u.id}" ${u.attendance_tracking?'checked':''} onchange="saveUserAttendance(${u.id})"> เปิดใช้</label><select id="att-site-${u.id}" onchange="saveUserAttendance(${u.id})" style="margin-top:4px;font-size:11px;padding:2px">${siteOpts(u.id)}</select></td>`:'<td style="display:none"></td>';
     const lrAccessCell=u.role==='admin'?'<td style="font-size:12px;color:#aaa">admin</td>':`<td><input type="checkbox" ${u.can_view_leave_report?'checked':''} onchange="saveUserLeaveReportAccess(${u.id},this.checked)"></td>`;
-    return`<tr><td><code>${u.username}</code></td><td>${u.name}${u.active_session_id?' <span title="กำลังเข้าสู่ระบบอยู่" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#e24b4a;margin-left:4px"></span>':''}</td><td>${u.dept}</td><td style="font-size:12px">${u.email||'—'}</td><td style="font-size:12px">${mgr?mgr.name:'—'}</td><td>${u.annual_leave_quota||6} วัน</td><td><span class="role-badge role-${u.role}">${u.role}</span></td>${lrAccessCell}${attCell}<td style="display:flex;gap:4px"><button class="btn btn-sm" onclick="openPwModal(${u.id})">รหัสผ่าน</button>${u.active_session_id?`<button class="btn btn-sm" onclick="forceLogout(${u.id})">ปลดล็อก session</button>`:''}<button class="btn btn-sm btn-danger" onclick="deleteUser(${u.id})">ลบ</button></td></tr>`;
+    return`<tr><td><code>${u.username}</code></td><td>${u.name}${u.active_session_id?' <span title="กำลังเข้าสู่ระบบอยู่" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#e24b4a;margin-left:4px"></span>':''}</td><td>${u.dept}</td><td style="font-size:12px">${u.email||'—'}</td><td style="font-size:12px">${mgr?mgr.name:'—'}</td><td>${u.annual_leave_quota||6} วัน</td><td><span class="role-badge role-${u.role}">${u.role}</span></td>${lrAccessCell}${attCell}<td style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn btn-sm" onclick="openPwModal(${u.id})">รหัสผ่าน</button><button class="btn btn-sm" onclick="openApprovalChain(${u.id})">สายอนุมัติ</button>${u.active_session_id?`<button class="btn btn-sm" onclick="forceLogout(${u.id})">ปลดล็อก session</button>`:''}<button class="btn btn-sm btn-danger" onclick="deleteUser(${u.id})">ลบ</button></td></tr>`;
   }).join('');
+}
+async function openApprovalChain(uid){
+  const box=$('approval-chain-body');
+  box.innerHTML='<div class="loading">กำลังโหลด...</div>';
+  openModal('approval-chain-modal');
+  try{
+    const chain=await api('/users/'+uid+'/approval-chain');
+    if(!chain.length){box.innerHTML='<div class="loading">คนนี้ไม่มีสายอนุมัติ (ไม่มีหัวหน้าและไม่มี admin ในระบบ)</div>';return;}
+    box.innerHTML='<ol style="margin:0;padding-left:18px">'+chain.map(c=>`<li style="margin-bottom:4px">${c.name||'-'}${c.dept?` (${c.dept})`:''}</li>`).join('')+'</ol>';
+  }catch(e){box.innerHTML=`<div class="loading" style="color:#e24b4a">โหลดไม่สำเร็จ: ${e.message}</div>`;}
 }
 async function saveUserAttendance(uid){
   const tracking=$('att-chk-'+uid).checked;

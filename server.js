@@ -168,6 +168,38 @@ async function initDB() {
       mime_type TEXT,
       note TEXT
     );
+
+    -- อนุมัติการลาแบบหลายขั้นตอน: ไล่ตามสาย manager_id ของผู้ยื่นขึ้นไปจนสุดสาย
+    -- คำนวณ chain ครั้งเดียวตอนยื่น (เหมือน approver_id เดิม) ไม่ผูก FK ตามสไตล์ schema นี้
+    CREATE TABLE IF NOT EXISTS leave_approval_steps (
+      id SERIAL PRIMARY KEY,
+      leave_request_id INTEGER NOT NULL,
+      step_order INTEGER NOT NULL,
+      approver_id INTEGER NOT NULL,
+      status TEXT DEFAULT 'pending',
+      acted_at TIMESTAMP,
+      reject_reason TEXT,
+      UNIQUE(leave_request_id, step_order)
+    );
+    -- ประวัติวัน/เวลาที่แต่ละคนทำรายการเกี่ยวกับใบลา (ยื่น/อนุมัติ/ไม่อนุมัติ/แก้ไข/ยกเลิก)
+    CREATE TABLE IF NOT EXISTS leave_action_log (
+      id SERIAL PRIMARY KEY,
+      leave_request_id INTEGER NOT NULL,
+      actor_id INTEGER,
+      action TEXT,
+      step_order INTEGER,
+      acted_at TIMESTAMP DEFAULT NOW()
+    );
+  `);
+
+  // ใบลาที่ยื่นก่อน deploy ฟีเจอร์นี้ (ยัง pending) จะยังไม่มีแถวใน leave_approval_steps —
+  // สร้าง chain 1 ขั้นให้จาก approver_id เดิม เพื่อให้ยังอนุมัติต่อได้ปกติ (idempotent, รันได้ทุกครั้งที่ start)
+  await pool.query(`
+    INSERT INTO leave_approval_steps (leave_request_id, step_order, approver_id, status)
+    SELECT id, 1, approver_id, 'pending' FROM leave_requests
+    WHERE status='pending' AND approver_id IS NOT NULL
+      AND id NOT IN (SELECT DISTINCT leave_request_id FROM leave_approval_steps)
+    ON CONFLICT DO NOTHING;
   `);
 
   // Seed Admin
@@ -420,6 +452,50 @@ async function generateLeaveNo() {
   );
   const next = parseInt(r.rows[0].maxnum, 10) + 1;
   return `${prefix}${String(next).padStart(4,'0')}`;
+}
+
+// ไล่สาย manager_id ของผู้ยื่นขึ้นไปเรื่อยๆ จนไม่มีหัวหน้าอีกต่อไป = ลำดับผู้อนุมัติทั้งหมด (ใกล้สุด -> ไกลสุด)
+// ถ้าไม่มีหัวหน้าเลยตั้งแต่แรก (เช่น Director) fallback เป็น admin id ต่ำสุด (เหมือนพฤติกรรมเดิมของระบบ)
+async function buildApprovalChain(userId) {
+  const chain = [];
+  const seen = new Set([userId]);
+  let currentId = userId;
+  while (true) {
+    const r = await pool.query('SELECT manager_id FROM users WHERE id=$1', [currentId]);
+    const managerId = r.rows[0]?.manager_id;
+    if (!managerId || seen.has(managerId)) break;
+    chain.push(managerId);
+    seen.add(managerId);
+    currentId = managerId;
+  }
+  if (chain.length === 0) {
+    const adminR = await pool.query("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1");
+    if (adminR.rows.length > 0) chain.push(adminR.rows[0].id);
+  }
+  return chain;
+}
+
+// อีเมลแจ้งผู้อนุมัติว่ามีใบลารอพิจารณา — ใช้ทั้งตอนยื่นใบลาใหม่ และตอนไต่ไปขั้นถัดไป
+async function sendLeaveApprovalEmail(approver, user, leave) {
+  if (!approver || !approver.email || !process.env.SMTP_USER) return;
+  const info = LEAVE_TYPES[leave.leave_type];
+  await transporter.sendMail({
+    from: process.env.SMTP_USER,
+    to: approver.email,
+    subject: `[ใบลา] ${user.name} ขอ${info.name} ${parseFloat(leave.hours).toFixed(2)} ชม. (${parseFloat(leave.days).toFixed(2)} วัน)`,
+    html: `
+      <h3>มีคำขอลาใหม่รอการอนุมัติ</h3>
+      <table style="border-collapse:collapse;width:100%">
+        <tr><td style="padding:6px;font-weight:bold">ผู้ขอลา</td><td>${user.name} (${user.dept})</td></tr>
+        <tr><td style="padding:6px;font-weight:bold">ประเภท</td><td>${info.name}</td></tr>
+        <tr><td style="padding:6px;font-weight:bold">เริ่ม</td><td>${new Date(leave.start_datetime).toLocaleString('th-TH')}</td></tr>
+        <tr><td style="padding:6px;font-weight:bold">สิ้นสุด</td><td>${new Date(leave.end_datetime).toLocaleString('th-TH')}</td></tr>
+        <tr><td style="padding:6px;font-weight:bold">จำนวน</td><td>${parseFloat(leave.hours).toFixed(2)} ชม. (${parseFloat(leave.days).toFixed(2)} วัน)</td></tr>
+        <tr><td style="padding:6px;font-weight:bold">เหตุผล</td><td>${leave.reason||'-'}</td></tr>
+      </table>
+      <p style="margin-top:16px">กรุณาเข้าระบบเพื่ออนุมัติ</p>
+    `
+  }).catch(e => console.log('Email error:', e.message));
 }
 
 // ======== MIDDLEWARE ========
@@ -793,24 +869,22 @@ app.post('/api/leave', requireLogin, async (req, res) => {
 
     const userR   = await pool.query('SELECT * FROM users WHERE id=$1', [userId]);
     const user    = userR.rows[0];
-    // ถ้าไม่มีหัวหน้า (เช่น Director) → ส่งให้ admin อนุมัติ
-    let approverId = user.manager_id;
-    if (!approverId) {
-      const adminR = await pool.query("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1");
-      if (adminR.rows.length > 0) approverId = adminR.rows[0].id;
-    }
+    // สายผู้อนุมัติ: ไล่ manager_id ขึ้นไปจนสุดสาย (พนักงาน -> หัวหน้า -> หัวหน้าของหัวหน้า -> ...)
+    const chain = await buildApprovalChain(userId);
+    const approverId = chain[0] || null;
 
     // generateLeaveNo() ใช้ COUNT(*) ซึ่งชนกันได้เมื่อยื่นพร้อมกัน — retry ด้วยเลขใหม่เมื่อชนกัน
-    let leaveNo;
+    let leaveNo, leaveId;
     for (let attempt = 1; ; attempt++) {
       leaveNo = await generateLeaveNo();
       try {
-        await pool.query(
+        const ins = await pool.query(
           `INSERT INTO leave_requests
             (leave_no,user_id,leave_type,start_datetime,end_datetime,hours,days,reason,status,approver_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9)`,
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9) RETURNING id`,
           [leaveNo, userId, leave_type, start_datetime, end_datetime, hours, days, reason||'', approverId]
         );
+        leaveId = ins.rows[0].id;
         break;
       } catch (e) {
         if (e.code === '23505' && e.constraint === 'leave_requests_leave_no_key' && attempt < 5) continue;
@@ -818,30 +892,21 @@ app.post('/api/leave', requireLogin, async (req, res) => {
       }
     }
 
-    // Email หัวหน้า
+    for (let i = 0; i < chain.length; i++) {
+      await pool.query(
+        `INSERT INTO leave_approval_steps (leave_request_id,step_order,approver_id,status) VALUES ($1,$2,$3,'pending')`,
+        [leaveId, i + 1, chain[i]]
+      );
+    }
+    await pool.query(
+      `INSERT INTO leave_action_log (leave_request_id,actor_id,action) VALUES ($1,$2,'submitted')`,
+      [leaveId, userId]
+    );
+
+    // Email หัวหน้าขั้นแรก
     if (approverId) {
       const approverR = await pool.query('SELECT * FROM users WHERE id=$1', [approverId]);
-      const approver  = approverR.rows[0];
-      if (approver && approver.email && process.env.SMTP_USER) {
-        const info = LEAVE_TYPES[leave_type];
-        await transporter.sendMail({
-          from: process.env.SMTP_USER,
-          to: approver.email,
-          subject: `[ใบลา] ${user.name} ขอ${info.name} ${hours.toFixed(2)} ชม. (${days.toFixed(2)} วัน)`,
-          html: `
-            <h3>มีคำขอลาใหม่รอการอนุมัติ</h3>
-            <table style="border-collapse:collapse;width:100%">
-              <tr><td style="padding:6px;font-weight:bold">ผู้ขอลา</td><td>${user.name} (${user.dept})</td></tr>
-              <tr><td style="padding:6px;font-weight:bold">ประเภท</td><td>${info.name}</td></tr>
-              <tr><td style="padding:6px;font-weight:bold">เริ่ม</td><td>${new Date(start_datetime).toLocaleString('th-TH')}</td></tr>
-              <tr><td style="padding:6px;font-weight:bold">สิ้นสุด</td><td>${new Date(end_datetime).toLocaleString('th-TH')}</td></tr>
-              <tr><td style="padding:6px;font-weight:bold">จำนวน</td><td>${hours.toFixed(2)} ชม. (${days.toFixed(2)} วัน)</td></tr>
-              <tr><td style="padding:6px;font-weight:bold">เหตุผล</td><td>${reason||'-'}</td></tr>
-            </table>
-            <p style="margin-top:16px">กรุณาเข้าระบบเพื่ออนุมัติ</p>
-          `
-        }).catch(e => console.log('Email error:', e.message));
-      }
+      await sendLeaveApprovalEmail(approverR.rows[0], user, { leave_type, start_datetime, end_datetime, hours, days, reason });
     }
 
     res.json({ ok: true, leave_no: leaveNo, hours, days });
@@ -854,7 +919,9 @@ app.post('/api/leave', requireLogin, async (req, res) => {
 // ดูใบลาของตัวเอง
 app.get('/api/leave/my', requireLogin, async (req, res) => {
   const r = await pool.query(
-    `SELECT lr.*, u.name as user_name, u.dept, a.name as approver_name
+    `SELECT lr.*, u.name as user_name, u.dept, a.name as approver_name,
+            (SELECT step_order FROM leave_approval_steps WHERE leave_request_id=lr.id AND status='pending' ORDER BY step_order LIMIT 1) AS current_step,
+            (SELECT COUNT(*) FROM leave_approval_steps WHERE leave_request_id=lr.id) AS total_steps
      FROM leave_requests lr
      LEFT JOIN users u ON lr.user_id=u.id
      LEFT JOIN users a ON lr.approver_id=a.id
@@ -865,12 +932,14 @@ app.get('/api/leave/my', requireLogin, async (req, res) => {
 });
 
 // ดูใบลาที่รอฉันอนุมัติ
-// เห็นถ้า: เป็น admin (เห็นทุกใบ) หรือถูกกำหนดเป็นผู้อนุมัติตอนยื่น (approver_id) หรือเป็นหัวหน้าปัจจุบันของผู้ยื่น (u.manager_id)
-// เงื่อนไขหลังจำเป็นเพราะ approver_id ถูกล็อกไว้ตอนยื่นใบลาเพียงครั้งเดียว ถ้ามีการแก้/ตั้งรหัสหัวหน้าใหม่ทีหลัง ใบลาเก่าจะไม่ตามไปด้วยถ้าไม่เช็ค manager_id ปัจจุบันประกอบ
+// เห็นถ้า: เป็น admin (เห็นทุกใบ) หรือถูกกำหนดเป็นผู้อนุมัติขั้นปัจจุบัน (approver_id) หรือเป็นหัวหน้าปัจจุบันของผู้ยื่น (u.manager_id, เฉพาะขั้นแรก)
+// เงื่อนไขหลังจำเป็นเพราะ approver_id ของขั้นแรกอิงจาก manager_id ตอนยื่นใบลา ถ้ามีการแก้/ตั้งรหัสหัวหน้าใหม่ทีหลัง ใบลาเก่าจะไม่ตามไปด้วยถ้าไม่เช็ค manager_id ปัจจุบันประกอบ
 app.get('/api/leave/pending', requireLogin, async (req, res) => {
   const isAdmin = req.session.user.role === 'admin';
   const r = await pool.query(
-    `SELECT lr.*, u.name as user_name, u.dept, u.email as user_email
+    `SELECT lr.*, u.name as user_name, u.dept, u.email as user_email,
+            (SELECT step_order FROM leave_approval_steps WHERE leave_request_id=lr.id AND status='pending' ORDER BY step_order LIMIT 1) AS current_step,
+            (SELECT COUNT(*) FROM leave_approval_steps WHERE leave_request_id=lr.id) AS total_steps
      FROM leave_requests lr
      LEFT JOIN users u ON lr.user_id=u.id
      WHERE lr.status='pending' AND ($2 OR lr.approver_id=$1 OR u.manager_id=$1)
@@ -938,7 +1007,9 @@ app.get('/api/leave/report-list', requireLogin, requireLeaveReportAccess, async 
     const r = await pool.query(
       `SELECT lr.id, lr.leave_no, lr.created_at, lr.leave_type, lr.start_datetime, lr.end_datetime,
               lr.days, lr.hours, lr.status, lr.reject_reason, lr.approved_at,
-              u.name as user_name, u.dept, a.name as approver_name
+              u.name as user_name, u.dept, a.name as approver_name,
+              (SELECT al.acted_at FROM leave_action_log al WHERE al.leave_request_id=lr.id ORDER BY al.acted_at DESC LIMIT 1) AS last_action_at,
+              (SELECT u2.name FROM leave_action_log al2 LEFT JOIN users u2 ON al2.actor_id=u2.id WHERE al2.leave_request_id=lr.id ORDER BY al2.acted_at DESC LIMIT 1) AS last_action_by
        FROM leave_requests lr
        LEFT JOIN users u ON lr.user_id=u.id
        LEFT JOIN users a ON lr.approver_id=a.id
@@ -959,6 +1030,11 @@ app.delete('/api/leave/:id', requireLogin, async (req, res) => {
       return res.status(403).json({ error: 'ไม่มีสิทธิ์' });
     if (leave.status !== 'pending')
       return res.status(400).json({ error: 'ยกเลิกได้เฉพาะใบลาที่รออนุมัติเท่านั้น' });
+    await pool.query(
+      `INSERT INTO leave_action_log (leave_request_id,actor_id,action) VALUES ($1,$2,'cancelled')`,
+      [req.params.id, req.session.user.id]
+    );
+    await pool.query('DELETE FROM leave_approval_steps WHERE leave_request_id=$1', [req.params.id]);
     await pool.query('DELETE FROM leave_requests WHERE id=$1', [req.params.id]);
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ error: e.message }); }
@@ -987,11 +1063,16 @@ app.put('/api/leave/:id', requireLogin, async (req, res) => {
       [leave_type, start_datetime, end_datetime,
        Math.round(hours*100)/100, Math.round(days*100)/100, reason||'', req.params.id]
     );
+    await pool.query(
+      `INSERT INTO leave_action_log (leave_request_id,actor_id,action) VALUES ($1,$2,'edited')`,
+      [req.params.id, req.session.user.id]
+    );
     res.json({ ok: true });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
-// อนุมัติ / ไม่อนุมัติ
+// อนุมัติ / ไม่อนุมัติ — ไต่ทีละขั้นตามสาย leave_approval_steps จนถึงขั้นสุดท้ายจึงจะถือว่าอนุมัติสมบูรณ์
+// ถ้าปฏิเสธที่ขั้นใดขั้นหนึ่ง ใบลาจะจบทันที (ขั้นที่เหลือถูก skip) ไม่ไต่ต่อ
 app.put('/api/leave/:id/approve', requireLogin, async (req, res) => {
   try {
     const { status, reject_reason } = req.body;
@@ -1003,73 +1084,186 @@ app.put('/api/leave/:id/approve', requireLogin, async (req, res) => {
     );
     const leave = lr.rows[0];
     if (!leave) return res.status(404).json({ error: 'ไม่พบใบลา' });
+    if (leave.status !== 'pending') return res.status(400).json({ error: 'ใบลานี้ถูกพิจารณาไปแล้ว' });
+
+    const stepR = await pool.query(
+      `SELECT * FROM leave_approval_steps WHERE leave_request_id=$1 AND status='pending' ORDER BY step_order LIMIT 1`,
+      [req.params.id]
+    );
+    const activeStep = stepR.rows[0];
+    if (!activeStep) return res.status(400).json({ error: 'ไม่มีขั้นตอนที่รออนุมัติ' });
+
     const me = req.session.user;
-    const canApprove = me.role === 'admin' || leave.approver_id === me.id || leave.current_manager_id === me.id;
+    const canApprove = me.role === 'admin' || activeStep.approver_id === me.id ||
+      (activeStep.step_order === 1 && leave.current_manager_id === me.id);
     if (!canApprove) return res.status(403).json({ error: 'ไม่มีสิทธิ์อนุมัติ' });
 
+    if (status === 'rejected') {
+      await pool.query(
+        `UPDATE leave_approval_steps SET status='rejected',reject_reason=$1,acted_at=NOW() WHERE id=$2`,
+        [reject_reason||null, activeStep.id]
+      );
+      await pool.query(
+        `UPDATE leave_approval_steps SET status='skipped' WHERE leave_request_id=$1 AND step_order>$2 AND status='pending'`,
+        [req.params.id, activeStep.step_order]
+      );
+      await pool.query(
+        'UPDATE leave_requests SET status=$1,reject_reason=$2,approved_at=NOW() WHERE id=$3',
+        [status, reject_reason||null, req.params.id]
+      );
+      await pool.query(
+        `INSERT INTO leave_action_log (leave_request_id,actor_id,action,step_order) VALUES ($1,$2,'rejected',$3)`,
+        [req.params.id, me.id, activeStep.step_order]
+      );
+
+      const userR = await pool.query('SELECT * FROM users WHERE id=$1', [leave.user_id]);
+      const user  = userR.rows[0];
+      if (user && user.email && process.env.SMTP_USER) {
+        await transporter.sendMail({
+          from: process.env.SMTP_USER,
+          to: user.email,
+          subject: `[ใบลา ${leave.leave_no}] ไม่อนุมัติ ❌`,
+          html: `
+            <h3>ผลการพิจารณาใบลา ${leave.leave_no}</h3>
+            <p><b>สถานะ:</b> ไม่อนุมัติ ❌</p>
+            <p><b>ประเภท:</b> ${LEAVE_TYPES[leave.leave_type]?.name || leave.leave_type}</p>
+            <p><b>วันที่:</b> ${new Date(leave.start_datetime).toLocaleString('th-TH')} - ${new Date(leave.end_datetime).toLocaleString('th-TH')}</p>
+            <p><b>จำนวน:</b> ${parseFloat(leave.hours).toFixed(2)} ชม. (${parseFloat(leave.days).toFixed(2)} วัน)</p>
+            ${reject_reason ? `<p><b>เหตุผลที่ไม่อนุมัติ:</b> ${reject_reason}</p>` : ''}
+          `
+        }).catch(e => console.log('Email error:', e.message));
+      }
+
+      return res.json({ ok: true, fully_approved: false, rejected: true });
+    }
+
+    // status === 'approved'
     await pool.query(
-      'UPDATE leave_requests SET status=$1,reject_reason=$2,approved_at=NOW() WHERE id=$3',
-      [status, reject_reason||null, req.params.id]
+      `UPDATE leave_approval_steps SET status='approved',acted_at=NOW() WHERE id=$1`,
+      [activeStep.id]
+    );
+    await pool.query(
+      `INSERT INTO leave_action_log (leave_request_id,actor_id,action,step_order) VALUES ($1,$2,'approved',$3)`,
+      [req.params.id, me.id, activeStep.step_order]
     );
 
-    // อัปเดต used_hours เมื่ออนุมัติ
-    if (status === 'approved') {
-      const leaveYear = new Date(leave.start_datetime).getFullYear();
-      if (leave.leave_type === 'annual') {
-        // หักจาก quota ปีเก่าสุดที่ยังเหลือก่อน
-        let remaining = parseFloat(leave.hours);
-        const quotas = await pool.query(
-          'SELECT * FROM leave_quotas WHERE user_id=$1 AND leave_type=$2 AND quota > used_hours ORDER BY leave_year',
-          [leave.user_id, 'annual']
-        );
-        for (const q of quotas.rows) {
-          if (remaining <= 0) break;
-          const avail = parseFloat(q.quota) - parseFloat(q.used_hours);
-          const deduct = Math.min(avail, remaining);
-          await pool.query(
-            'UPDATE leave_quotas SET used_hours=used_hours+$1 WHERE id=$2',
-            [deduct, q.id]
-          );
-          remaining -= deduct;
-        }
-      } else {
+    const nextStepR = await pool.query(
+      `SELECT * FROM leave_approval_steps WHERE leave_request_id=$1 AND step_order=$2`,
+      [req.params.id, activeStep.step_order + 1]
+    );
+    const nextStep = nextStepR.rows[0];
+
+    if (nextStep) {
+      // ยังไม่ครบทุกขั้น — ส่งต่อให้ผู้อนุมัติขั้นถัดไป ใบลายังคง pending และยังไม่หัก quota
+      await pool.query('UPDATE leave_requests SET approver_id=$1 WHERE id=$2', [nextStep.approver_id, req.params.id]);
+      const userR = await pool.query('SELECT * FROM users WHERE id=$1', [leave.user_id]);
+      const nextApproverR = await pool.query('SELECT * FROM users WHERE id=$1', [nextStep.approver_id]);
+      await sendLeaveApprovalEmail(nextApproverR.rows[0], userR.rows[0], leave);
+      return res.json({ ok: true, fully_approved: false });
+    }
+
+    // ขั้นสุดท้าย — อนุมัติสมบูรณ์ ค่อยหัก quota
+    await pool.query(
+      'UPDATE leave_requests SET status=$1,reject_reason=$2,approved_at=NOW() WHERE id=$3',
+      ['approved', null, req.params.id]
+    );
+
+    const leaveYear = new Date(leave.start_datetime).getFullYear();
+    if (leave.leave_type === 'annual') {
+      // หักจาก quota ปีเก่าสุดที่ยังเหลือก่อน
+      let remaining = parseFloat(leave.hours);
+      const quotas = await pool.query(
+        'SELECT * FROM leave_quotas WHERE user_id=$1 AND leave_type=$2 AND quota > used_hours ORDER BY leave_year',
+        [leave.user_id, 'annual']
+      );
+      for (const q of quotas.rows) {
+        if (remaining <= 0) break;
+        const avail = parseFloat(q.quota) - parseFloat(q.used_hours);
+        const deduct = Math.min(avail, remaining);
         await pool.query(
-          `INSERT INTO leave_quotas (user_id,leave_year,leave_type,quota,used_hours,carried_hours)
-           VALUES ($1,$2,$3,$4,$5,0)
-           ON CONFLICT (user_id,leave_year,leave_type)
-           DO UPDATE SET used_hours = leave_quotas.used_hours + $5`,
-          [leave.user_id, leaveYear, leave.leave_type,
-           LEAVE_TYPES[leave.leave_type].quota_days * WORK_HOURS_PER_DAY,
-           leave.hours]
+          'UPDATE leave_quotas SET used_hours=used_hours+$1 WHERE id=$2',
+          [deduct, q.id]
         );
+        remaining -= deduct;
       }
+    } else {
+      await pool.query(
+        `INSERT INTO leave_quotas (user_id,leave_year,leave_type,quota,used_hours,carried_hours)
+         VALUES ($1,$2,$3,$4,$5,0)
+         ON CONFLICT (user_id,leave_year,leave_type)
+         DO UPDATE SET used_hours = leave_quotas.used_hours + $5`,
+        [leave.user_id, leaveYear, leave.leave_type,
+         LEAVE_TYPES[leave.leave_type].quota_days * WORK_HOURS_PER_DAY,
+         leave.hours]
+      );
     }
 
     // Email พนักงาน
     const userR = await pool.query('SELECT * FROM users WHERE id=$1', [leave.user_id]);
     const user  = userR.rows[0];
     if (user && user.email && process.env.SMTP_USER) {
-      const statusText = status === 'approved' ? 'อนุมัติแล้ว ✅' : 'ไม่อนุมัติ ❌';
       await transporter.sendMail({
         from: process.env.SMTP_USER,
         to: user.email,
-        subject: `[ใบลา ${leave.leave_no}] ${statusText}`,
+        subject: `[ใบลา ${leave.leave_no}] อนุมัติแล้ว ✅`,
         html: `
           <h3>ผลการพิจารณาใบลา ${leave.leave_no}</h3>
-          <p><b>สถานะ:</b> ${statusText}</p>
+          <p><b>สถานะ:</b> อนุมัติแล้ว ✅</p>
           <p><b>ประเภท:</b> ${LEAVE_TYPES[leave.leave_type]?.name || leave.leave_type}</p>
           <p><b>วันที่:</b> ${new Date(leave.start_datetime).toLocaleString('th-TH')} - ${new Date(leave.end_datetime).toLocaleString('th-TH')}</p>
           <p><b>จำนวน:</b> ${parseFloat(leave.hours).toFixed(2)} ชม. (${parseFloat(leave.days).toFixed(2)} วัน)</p>
-          ${reject_reason ? `<p><b>เหตุผลที่ไม่อนุมัติ:</b> ${reject_reason}</p>` : ''}
         `
       }).catch(e => console.log('Email error:', e.message));
     }
 
-    res.json({ ok: true });
+    res.json({ ok: true, fully_approved: true });
   } catch(e) {
     console.error(e);
     res.status(500).json({ error: e.message });
   }
+});
+
+// ประวัติการทำรายการของใบลา (ยื่น/อนุมัติ/ไม่อนุมัติ/แก้ไข/ยกเลิก) พร้อมวัน/เวลาและชื่อผู้ทำรายการ
+app.get('/api/leave/:id/timeline', requireLogin, async (req, res) => {
+  try {
+    const lr = await pool.query('SELECT * FROM leave_requests WHERE id=$1', [req.params.id]);
+    const leave = lr.rows[0];
+    if (!leave) return res.status(404).json({ error: 'ไม่พบใบลา' });
+    const me = req.session.user;
+    let hasReportAccess = me.role === 'admin';
+    if (!hasReportAccess) {
+      const r = await pool.query('SELECT can_view_leave_report FROM users WHERE id=$1', [me.id]);
+      hasReportAccess = !!r.rows[0]?.can_view_leave_report;
+    }
+    const isApproverInChain = await pool.query(
+      'SELECT 1 FROM leave_approval_steps WHERE leave_request_id=$1 AND approver_id=$2 LIMIT 1',
+      [req.params.id, me.id]
+    );
+    if (leave.user_id !== me.id && !hasReportAccess && isApproverInChain.rows.length === 0)
+      return res.status(403).json({ error: 'ไม่มีสิทธิ์ดูประวัติใบลานี้' });
+
+    const r = await pool.query(
+      `SELECT al.action, al.step_order, al.acted_at, u.name as actor_name
+       FROM leave_action_log al LEFT JOIN users u ON al.actor_id=u.id
+       WHERE al.leave_request_id=$1 ORDER BY al.acted_at ASC, al.id ASC`,
+      [req.params.id]
+    );
+    res.json(r.rows);
+  } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
+// พรีวิวสายอนุมัติของพนักงานคนหนึ่ง (ไล่ manager_id) — ให้ admin ตรวจสอบก่อนใช้งานจริง
+app.get('/api/users/:id/approval-chain', requireLogin, requireAdmin, async (req, res) => {
+  try {
+    const chain = await buildApprovalChain(parseInt(req.params.id));
+    if (chain.length === 0) return res.json([]);
+    const r = await pool.query(
+      `SELECT id, name, dept FROM users WHERE id = ANY($1::int[])`,
+      [chain]
+    );
+    const byId = Object.fromEntries(r.rows.map(u => [u.id, u]));
+    res.json(chain.map((id, i) => ({ step_order: i + 1, ...byId[id] })));
+  } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
 // รายงานสรุปการลา (Admin)
@@ -1917,7 +2111,9 @@ app.get('/api/admin/leave-list-excel', requireLogin, requireLeaveReportAccess, a
     const STATUS_LABEL = { pending:'รออนุมัติ', approved:'อนุมัติ', rejected:'ปฏิเสธ' };
 
     let sql = `SELECT lr.*, u.name as uname, u.dept, u.username,
-                      a.name as approver_name
+                      a.name as approver_name,
+                      (SELECT al.acted_at FROM leave_action_log al WHERE al.leave_request_id=lr.id ORDER BY al.acted_at DESC LIMIT 1) AS last_action_at,
+                      (SELECT u2.name FROM leave_action_log al2 LEFT JOIN users u2 ON al2.actor_id=u2.id WHERE al2.leave_request_id=lr.id ORDER BY al2.acted_at DESC LIMIT 1) AS last_action_by
                FROM leave_requests lr
                JOIN users u ON lr.user_id = u.id
                LEFT JOIN users a ON lr.approver_id = a.id
@@ -1942,11 +2138,13 @@ app.get('/api/admin/leave-list-excel', requireLogin, requireLeaveReportAccess, a
     if (filters.length) aoa.push(['ตัวกรอง: ' + filters.join(', ')]);
     aoa.push([]);
     aoa.push(['ลำดับ','เลขใบลา','รหัส','ชื่อ-นามสกุล','แผนก','ประเภทการลา','สถานะ',
-              'วันเริ่มลา','เวลาเริ่ม','วันสิ้นสุด','เวลาสิ้นสุด','จำนวน (ชม.)','จำนวน (วัน)','เหตุผล','ผู้อนุมัติ']);
+              'วันเริ่มลา','เวลาเริ่ม','วันสิ้นสุด','เวลาสิ้นสุด','จำนวน (ชม.)','จำนวน (วัน)','เหตุผล','ผู้อนุมัติ',
+              'ทำรายการล่าสุดโดย','วันที่/เวลาที่ทำรายการล่าสุด']);
 
     rows.forEach((l, i) => {
       const s = new Date(l.start_datetime);
       const e = new Date(l.end_datetime);
+      const lastAction = l.last_action_at ? new Date(l.last_action_at) : null;
       aoa.push([
         i+1, l.leave_no, l.username, l.uname, l.dept,
         LEAVE_LABEL[l.leave_type]||l.leave_type,
@@ -1957,15 +2155,17 @@ app.get('/api/admin/leave-list-excel', requireLogin, requireLeaveReportAccess, a
         e.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'}),
         Math.round(parseFloat(l.hours||0)*100)/100,
         Math.round(parseFloat(l.days||0)*100)/100,
-        l.reason||'', l.approver_name||'-'
+        l.reason||'', l.approver_name||'-',
+        l.last_action_by||'-',
+        lastAction ? `${lastAction.toLocaleDateString('th-TH',{timeZone:'Asia/Bangkok'})} ${lastAction.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'})}` : '-'
       ]);
     });
     aoa.push([]);
     aoa.push([`รวมทั้งหมด ${rows.length} รายการ`]);
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [5,14,9,20,12,18,10,12,8,12,8,10,8,28,16].map(w=>({wch:w}));
-    ws['!merges'] = [{s:{r:0,c:0},e:{r:0,c:14}}];
+    ws['!cols'] = [5,14,9,20,12,18,10,12,8,12,8,10,8,28,16,16,20].map(w=>({wch:w}));
+    ws['!merges'] = [{s:{r:0,c:0},e:{r:0,c:16}}];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'รายการใบลา');
 
