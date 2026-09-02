@@ -486,7 +486,34 @@ tr:last-child td{border-bottom:none}
     </div>
   </div>
   <div id="leave-approve" class="leave-tab" style="display:none"><div class="loading">กำลังโหลด...</div></div>
-  <div id="leave-report" class="leave-tab" style="display:none"><div class="loading">กำลังโหลด...</div></div>
+  <div id="leave-report" class="leave-tab" style="display:none">
+    <div id="leave-report-summary"><div class="loading">กำลังโหลด...</div></div>
+    <h3 style="margin:20px 0 10px">รายการใบลาทั้งหมด <span id="lr-count" style="font-weight:400;font-size:13px;color:#888"></span></h3>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
+      <div class="form-row" style="margin:0"><label>จากวันที่</label><input type="date" id="lr-from"></div>
+      <div class="form-row" style="margin:0"><label>ถึงวันที่</label><input type="date" id="lr-to"></div>
+      <div class="form-row" style="margin:0"><label>สถานะ</label>
+        <select id="lr-status">
+          <option value="">ทั้งหมด</option>
+          <option value="pending">รออนุมัติ</option>
+          <option value="approved">อนุมัติแล้ว</option>
+          <option value="rejected">ไม่อนุมัติ</option>
+        </select>
+      </div>
+      <button class="btn btn-primary" onclick="loadLeaveReportList()">ค้นหา</button>
+      <button class="btn" onclick="clearLeaveReportListFilter()">ล้างตัวกรอง</button>
+      <button class="btn btn-primary" style="background:#0F6E56" onclick="exportLeaveListExcel()">📊 Export Excel</button>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>เลขใบลา</th><th>ชื่อ</th><th>แผนก</th><th>ประเภท</th><th>ตั้งแต่วัน — ถึงวัน (เวลา)</th><th>จำนวนวัน</th><th>สถานะ</th><th>ผู้อนุมัติ</th><th>จัดการ</th></tr></thead>
+      <tbody id="lr-table-body"><tr><td colspan="9" style="text-align:center;color:#aaa">กำลังโหลด...</td></tr></tbody>
+    </table></div>
+    <div style="display:flex;gap:10px;align-items:center;justify-content:center;margin-top:12px">
+      <button class="btn btn-sm" onclick="changeLrPage(-1)">‹ ก่อนหน้า</button>
+      <span id="lr-page-label" style="font-size:13px;color:#666"></span>
+      <button class="btn btn-sm" onclick="changeLrPage(1)">ถัดไป ›</button>
+    </div>
+  </div>
 </div>
 
 <!-- ATTENDANCE REPORT -->
@@ -770,7 +797,7 @@ const MONTHS_TH=['มกราคม','กุมภาพันธ์','มี�
 const TAG_MAP={announce:{cls:'tag-announce',label:'ประกาศ'},event:{cls:'tag-event',label:'กิจกรรม'},urgent:{cls:'tag-urgent',label:'ด่วน'},welfare:{cls:'tag-welfare',label:'สวัสดิการ'}};
 const LEAVE_NAMES={sick:'ลาป่วย',annual:'ลาพักร้อน',personal:'ลากิจจำเป็น',personal_special:'ลากิจพิเศษ',maternity:'ลาคลอด',ordain:'ลาบวช',military:'ลาราชการทหาร',marriage:'ลาสมรส',work_injury:'ลาป่วยเนื่องจากงาน',unpaid:'ลาตัดเงิน'};
 
-let state={posts:[],employees:[],events:[],bookings:[],selectedEmp:null,calYear:new Date().getFullYear(),calMonth:new Date().getMonth(),pendingBooking:null,me:null,users:[],teamCalYear:new Date().getFullYear(),teamCalMonth:new Date().getMonth(),teamLeaves:[],myLeaves:[],workSites:[],userPage:1};
+let state={posts:[],employees:[],events:[],bookings:[],selectedEmp:null,calYear:new Date().getFullYear(),calMonth:new Date().getMonth(),pendingBooking:null,me:null,users:[],teamCalYear:new Date().getFullYear(),teamCalMonth:new Date().getMonth(),teamLeaves:[],myLeaves:[],workSites:[],userPage:1,lrRows:[],lrPage:1};
 
 const $=id=>document.getElementById(id);
 function todayStr(){const t=new Date();return`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;}
@@ -1055,7 +1082,61 @@ async function confirmReject(){
 
 async function loadLeaveReport(){
   const r=await api('/leave/report');
-  $('leave-report').innerHTML=`<div class="report-grid">${r.map(d=>`<div class="report-card"><div class="report-dept">🏢 ${d.dept}</div><div class="report-row"><span>จำนวนพนักงาน</span><span>${d.emp_count} คน</span></div><div class="report-row"><span>จำนวนใบลา</span><span>${d.total_requests} ใบ</span></div><div class="report-row"><span>อนุมัติแล้ว</span><span style="color:#0F6E56">${d.approved} ใบ (${d.total_days||0} วัน)</span></div><div class="report-row"><span>รออนุมัติ</span><span style="color:#BA7517">${d.pending} ใบ</span></div><div class="report-row"><span>ไม่อนุมัติ</span><span style="color:#A32D2D">${d.rejected} ใบ</span></div></div>`).join('')}</div>`;
+  $('leave-report-summary').innerHTML=`<div class="report-grid">${r.map(d=>`<div class="report-card"><div class="report-dept">🏢 ${d.dept}</div><div class="report-row"><span>จำนวนพนักงาน</span><span>${d.emp_count} คน</span></div><div class="report-row"><span>จำนวนใบลา</span><span>${d.total_requests} ใบ</span></div><div class="report-row"><span>อนุมัติแล้ว</span><span style="color:#0F6E56">${d.approved} ใบ (${d.total_days||0} วัน)</span></div><div class="report-row"><span>รออนุมัติ</span><span style="color:#BA7517">${d.pending} ใบ</span></div><div class="report-row"><span>ไม่อนุมัติ</span><span style="color:#A32D2D">${d.rejected} ใบ</span></div></div>`).join('')}</div>`;
+  loadLeaveReportList();
+}
+
+// ===== รายการใบลาทั้งหมด (แบบละเอียด แบ่งหน้า + export Excel) =====
+const LR_PAGE_SIZE=25;
+async function loadLeaveReportList(){
+  const from=$('lr-from').value,to=$('lr-to').value,status=$('lr-status').value;
+  const qs=new URLSearchParams();
+  if(from)qs.set('date_from',from);
+  if(to)qs.set('date_to',to);
+  if(status)qs.set('status',status);
+  const body=$('lr-table-body');
+  body.innerHTML='<tr><td colspan="9" style="text-align:center;color:#aaa">กำลังโหลด...</td></tr>';
+  try{
+    state.lrRows=await api('/leave/report-list'+(qs.toString()?'?'+qs.toString():''));
+    state.lrPage=1;
+    renderLrPage();
+  }catch(e){body.innerHTML=`<tr><td colspan="9" style="text-align:center;color:#e24b4a">โหลดไม่สำเร็จ: ${e.message}</td></tr>`;}
+}
+function clearLeaveReportListFilter(){
+  $('lr-from').value='';$('lr-to').value='';$('lr-status').value='';
+  loadLeaveReportList();
+}
+function changeLrPage(delta){
+  const rows=state.lrRows||[];
+  const totalPages=Math.max(1,Math.ceil(rows.length/LR_PAGE_SIZE));
+  state.lrPage=Math.min(totalPages,Math.max(1,(state.lrPage||1)+delta));
+  renderLrPage();
+}
+function renderLrPage(){
+  const rows=state.lrRows||[];
+  const totalPages=Math.max(1,Math.ceil(rows.length/LR_PAGE_SIZE));
+  state.lrPage=Math.min(totalPages,Math.max(1,state.lrPage||1));
+  const start=(state.lrPage-1)*LR_PAGE_SIZE;
+  const pageRows=rows.slice(start,start+LR_PAGE_SIZE);
+  $('lr-count').textContent=`(${rows.length} รายการ)`;
+  $('lr-page-label').textContent=`หน้า ${state.lrPage} / ${totalPages}`;
+  const body=$('lr-table-body');
+  if(!pageRows.length){body.innerHTML='<tr><td colspan="9" style="text-align:center;color:#aaa">ไม่พบรายการ</td></tr>';return;}
+  const fmtDT=dt=>{const d=new Date(dt);return `${d.toLocaleDateString('th-TH')} ${d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})}`;};
+  const statusBadge=s=>s==='pending'?'<span class="status-pending">รออนุมัติ</span>':s==='approved'?'<span class="status-approved">อนุมัติแล้ว</span>':'<span class="status-rejected">ไม่อนุมัติ</span>';
+  body.innerHTML=pageRows.map(l=>`<tr><td><code>${l.leave_no}</code></td><td>${l.user_name||'-'}</td><td>${l.dept||'-'}</td><td>${LEAVE_NAMES[l.leave_type]||l.leave_type}</td><td style="font-size:12px">${fmtDT(l.start_datetime)} — ${fmtDT(l.end_datetime)}</td><td>${parseFloat(l.days||0).toFixed(2)}</td><td>${statusBadge(l.status)}</td><td>${l.approver_name||'-'}</td><td>${l.status==='pending'?`<button class="btn btn-sm btn-danger" onclick="adminDeleteLeave(${l.id||0})">ลบ</button>`:'—'}</td></tr>`).join('');
+}
+async function adminDeleteLeave(id){
+  if(!id||!confirm('ลบใบลานี้?'))return;
+  try{await api('/leave/'+id,'DELETE');loadLeaveReportList();}catch(e){alert('ลบไม่สำเร็จ: '+e.message);}
+}
+function exportLeaveListExcel(){
+  const from=$('lr-from').value,to=$('lr-to').value,status=$('lr-status').value;
+  const qs=new URLSearchParams();
+  if(from)qs.set('from',from);
+  if(to)qs.set('to',to);
+  if(status)qs.set('status',status);
+  window.open('/api/admin/leave-list-excel'+(qs.toString()?'?'+qs.toString():''),'_blank');
 }
 
 // Cancel / Edit leave

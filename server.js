@@ -921,7 +921,7 @@ app.get('/api/leave/report-list', requireLogin, requireAdmin, async (req, res) =
     if (date_to)    { params.push(date_to);    conds.push(`lr.end_datetime::date <= $${params.length}::date`); }
     const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
     const r = await pool.query(
-      `SELECT lr.leave_no, lr.created_at, lr.leave_type, lr.start_datetime, lr.end_datetime,
+      `SELECT lr.id, lr.leave_no, lr.created_at, lr.leave_type, lr.start_datetime, lr.end_datetime,
               lr.days, lr.hours, lr.status, lr.reject_reason, lr.approved_at,
               u.name as user_name, u.dept, a.name as approver_name
        FROM leave_requests lr
