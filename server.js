@@ -98,7 +98,7 @@ async function initDB() {
       approver_id INTEGER,
       approved_at TIMESTAMP,
       reject_reason TEXT,
-      created_at TIMESTAMP DEFAULT NOW()
+      created_at TIMESTAMP DEFAULT (NOW() AT TIME ZONE 'Asia/Bangkok')
     );
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS user_id INTEGER;
     ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS start_datetime TIMESTAMP;
@@ -188,8 +188,12 @@ async function initDB() {
       actor_id INTEGER,
       action TEXT,
       step_order INTEGER,
-      acted_at TIMESTAMP DEFAULT NOW()
+      acted_at TIMESTAMP DEFAULT (NOW() AT TIME ZONE 'Asia/Bangkok')
     );
+    -- NOW() คืนเวลา UTC ของ DB server ไม่ใช่เวลาไทย ต้องแปลงก่อนเก็บเสมอ (เหมือน logged_at ของ attendance_logs ด้านบน)
+    -- มิฉะนั้นค่าที่ parse เป็น raw string (ดูคอมเมนต์ที่ types.setTypeParser ด้านบนไฟล์) จะโดนแสดงผลเป็นเวลาไทยตรงๆ ทั้งที่จริงคือ UTC ทำให้ช้ากว่าจริง 7 ชม.
+    ALTER TABLE leave_requests ALTER COLUMN created_at SET DEFAULT (NOW() AT TIME ZONE 'Asia/Bangkok');
+    ALTER TABLE leave_action_log ALTER COLUMN acted_at SET DEFAULT (NOW() AT TIME ZONE 'Asia/Bangkok');
   `);
 
   // ใบลาที่ยื่นก่อน deploy ฟีเจอร์นี้ (ยัง pending) จะยังไม่มีแถวใน leave_approval_steps —
@@ -1138,7 +1142,7 @@ app.put('/api/leave/:id/approve', requireLogin, async (req, res) => {
 
     if (status === 'rejected') {
       await pool.query(
-        `UPDATE leave_approval_steps SET status='rejected',reject_reason=$1,acted_at=NOW() WHERE id=$2`,
+        `UPDATE leave_approval_steps SET status='rejected',reject_reason=$1,acted_at=(NOW() AT TIME ZONE 'Asia/Bangkok') WHERE id=$2`,
         [reject_reason||null, activeStep.id]
       );
       await pool.query(
@@ -1146,7 +1150,7 @@ app.put('/api/leave/:id/approve', requireLogin, async (req, res) => {
         [req.params.id, activeStep.step_order]
       );
       await pool.query(
-        'UPDATE leave_requests SET status=$1,reject_reason=$2,approved_at=NOW() WHERE id=$3',
+        `UPDATE leave_requests SET status=$1,reject_reason=$2,approved_at=(NOW() AT TIME ZONE 'Asia/Bangkok') WHERE id=$3`,
         [status, reject_reason||null, req.params.id]
       );
       await pool.query(
@@ -1177,7 +1181,7 @@ app.put('/api/leave/:id/approve', requireLogin, async (req, res) => {
 
     // status === 'approved'
     await pool.query(
-      `UPDATE leave_approval_steps SET status='approved',acted_at=NOW() WHERE id=$1`,
+      `UPDATE leave_approval_steps SET status='approved',acted_at=(NOW() AT TIME ZONE 'Asia/Bangkok') WHERE id=$1`,
       [activeStep.id]
     );
     await pool.query(
@@ -1202,7 +1206,7 @@ app.put('/api/leave/:id/approve', requireLogin, async (req, res) => {
 
     // ขั้นสุดท้าย — อนุมัติสมบูรณ์ ค่อยหัก quota
     await pool.query(
-      'UPDATE leave_requests SET status=$1,reject_reason=$2,approved_at=NOW() WHERE id=$3',
+      `UPDATE leave_requests SET status=$1,reject_reason=$2,approved_at=(NOW() AT TIME ZONE 'Asia/Bangkok') WHERE id=$3`,
       ['approved', null, req.params.id]
     );
 
