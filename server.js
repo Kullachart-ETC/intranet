@@ -971,7 +971,10 @@ app.get('/api/leave/pending', requireLogin, async (req, res) => {
   const r = await pool.query(
     `SELECT lr.*, u.name as user_name, u.dept, u.email as user_email,
             (SELECT step_order FROM leave_approval_steps WHERE leave_request_id=lr.id AND status='pending' ORDER BY step_order LIMIT 1) AS current_step,
-            (SELECT COUNT(*) FROM leave_approval_steps WHERE leave_request_id=lr.id) AS total_steps
+            (SELECT COUNT(*) FROM leave_approval_steps WHERE leave_request_id=lr.id) AS total_steps,
+            (SELECT json_agg(json_build_object('step_order', s.step_order, 'status', s.status, 'approver_name', a.name) ORDER BY s.step_order)
+             FROM leave_approval_steps s LEFT JOIN users a ON s.approver_id=a.id
+             WHERE s.leave_request_id=lr.id) AS steps
      FROM leave_requests lr
      LEFT JOIN users u ON lr.user_id=u.id
      WHERE lr.status='pending' AND ($2 OR lr.approver_id=$1 OR u.manager_id=$1)
