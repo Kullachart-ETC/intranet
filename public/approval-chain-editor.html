@@ -135,28 +135,28 @@ function renderTree(){
       roots.push(u);
     }
   });
+  const byName = (a,b)=>a.name.localeCompare(b.name,'th');
+  roots.sort(byName);
+  childrenOf.forEach(list=>list.sort(byName));
 
-  // BFS เป็นแถวตามความลึก กันลูปตายด้วย visited guard (เผื่อข้อมูลเก่าวนซ้ำ)
-  const rows = [];
-  const visited = new Set();
-  let frontier = roots.slice().sort((a,b)=>a.name.localeCompare(b.name,'th'));
-  while(frontier.length){
-    const row = [];
-    const next = [];
-    frontier.forEach(u=>{
-      if(visited.has(u.id)) return;
-      visited.add(u.id);
-      row.push(u);
-      (childrenOf.get(u.id)||[]).forEach(c=>{ if(!visited.has(c.id)) next.push(c); });
+  // แสดงแค่ 2 แถว: หัวแผนก แล้วทุกคนที่เหลือ "ระดับเดียวกัน" ทั้งหมด (ไม่ไล่เป็นขั้นบันไดตามความลึกจริง)
+  // เรียงลำดับด้วย DFS ตามสายจริง เพื่อให้คนสายเดียวกันอยู่ใกล้กัน เส้นเชื่อมจะได้ไม่พันกันเยอะ
+  // ตำแหน่งกล่อง "ระดับ" ไม่ได้บอกความลึกอีกต่อไป — เส้นเชื่อม + ป้ายชื่อหัวหน้าใต้ชื่อคือตัวบอกสายจริง
+  const flatRow = [];
+  const visited = new Set(roots.map(r=>r.id));
+  function dfs(u){
+    (childrenOf.get(u.id)||[]).forEach(c=>{
+      if(visited.has(c.id)) return;
+      visited.add(c.id);
+      flatRow.push(c);
+      dfs(c);
     });
-    if(row.length) rows.push(row);
-    next.sort((a,b)=>a.name.localeCompare(b.name,'th'));
-    frontier = next;
   }
-  const orphans = deptMembers.filter(u=>!visited.has(u.id));
-  if(orphans.length) rows.push(orphans);
+  roots.forEach(dfs);
+  deptMembers.forEach(u=>{ if(!visited.has(u.id)){ visited.add(u.id); flatRow.push(u); } }); // กันไว้เผื่อข้อมูลวนซ้ำ
 
-  const rowsHTML = rows.map(row=>`<div class="org-row">${row.map(nodeHTML).join('')}</div>`).join('');
+  const rowsHTML = (roots.length?`<div class="org-row">${roots.map(nodeHTML).join('')}</div>`:'')
+    + (flatRow.length?`<div class="org-row">${flatRow.map(nodeHTML).join('')}</div>`:'');
   content.innerHTML = `
     <div class="root-zone" id="root-zone">🔝 ลากชื่อมาวางตรงนี้ เพื่อตั้งเป็น "ไม่มีหัวหน้า" (บนสุดของแผนก)</div>
     <div class="tree-wrap"><div class="tree-canvas" id="tree-canvas"><svg id="tree-svg"></svg>${rowsHTML}</div></div>
@@ -167,7 +167,7 @@ function renderTree(){
 
 function nodeHTML(u){
   const mgr = u.manager_id ? byIdAll.get(u.manager_id) : null;
-  const mgrTxt = mgr ? (deptMembers.some(m=>m.id===mgr.id) ? '' : `หัวหน้านอกแผนก: ${esc(mgr.name)}`) : '';
+  const mgrTxt = mgr ? `หัวหน้า: ${esc(mgr.name)}${deptMembers.some(m=>m.id===mgr.id)?'':' (นอกแผนก)'}` : '';
   return `<div class="org-node" data-id="${u.id}">
     <div class="avatar"><i class="ti ti-user"></i></div>
     <div class="n-name">${esc(u.name)}</div>
@@ -193,10 +193,19 @@ function drawConnectors(){
     const parentEl = canvas.querySelector(`[data-id="${u.manager_id}"]`);
     if(!childEl || !parentEl) return;
     const c = childEl.getBoundingClientRect(), p = parentEl.getBoundingClientRect();
-    const x1 = p.left - canvasRect.left + p.width/2, y1 = p.bottom - canvasRect.top;
-    const x2 = c.left - canvasRect.left + c.width/2, y2 = c.top - canvasRect.top;
-    const midY = (y1+y2)/2;
-    paths += `<path d="M${x1},${y1} C${x1},${midY} ${x2},${midY} ${x2},${y2}" fill="none" stroke="#c7cdc5" stroke-width="2"/>`;
+    const sameRow = Math.abs(c.top - p.top) < 2;
+    if(sameRow){
+      // ทั้งคู่อยู่แถวเดียวกัน (แสดงแบบระดับเดียวกันทั้งหมด) — โค้งอ้อมใต้กล่องแทน
+      const x1 = p.left - canvasRect.left + p.width/2, y1 = p.bottom - canvasRect.top;
+      const x2 = c.left - canvasRect.left + c.width/2, y2 = c.bottom - canvasRect.top;
+      const dip = 30;
+      paths += `<path d="M${x1},${y1} C${x1},${y1+dip} ${x2},${y2+dip} ${x2},${y2}" fill="none" stroke="#1D9E75" stroke-width="1.5" stroke-dasharray="4,3" opacity="0.65"/>`;
+    } else {
+      const x1 = p.left - canvasRect.left + p.width/2, y1 = p.bottom - canvasRect.top;
+      const x2 = c.left - canvasRect.left + c.width/2, y2 = c.top - canvasRect.top;
+      const midY = (y1+y2)/2;
+      paths += `<path d="M${x1},${y1} C${x1},${midY} ${x2},${midY} ${x2},${y2}" fill="none" stroke="#c7cdc5" stroke-width="2"/>`;
+    }
   });
   svg.innerHTML = paths;
 }
