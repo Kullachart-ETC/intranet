@@ -641,6 +641,32 @@ app.put('/api/users/:id', requireLogin, requireAdmin, async (req, res) => {
   res.json({ ok: true });
 });
 
+// แก้ "รหัสหัวหน้า" (manager_id) ทีละคน — ใช้กับหน้าแก้ไขสายอนุมัติแบบลากวาง
+// ไม่แตะฟิลด์อื่นของ user เลย (ต่างจาก PUT /api/users/:id ที่ทับทั้งแถว) และกันการวนซ้ำ (ตั้งหัวหน้าเป็นลูกน้องตัวเอง) ฝั่ง server
+app.put('/api/users/:id/manager', requireLogin, requireAdmin, async (req, res) => {
+  try {
+    const targetId = parseInt(req.params.id);
+    const raw = req.body.manager_id;
+    const managerId = (raw === null || raw === '' || raw === undefined) ? null : parseInt(raw);
+    if (managerId === targetId) return res.status(400).json({ error: 'ตั้งตัวเองเป็นหัวหน้าตัวเองไม่ได้' });
+
+    if (managerId !== null) {
+      let cur = managerId;
+      const guard = new Set();
+      while (cur !== null) {
+        if (cur === targetId) return res.status(400).json({ error: 'ทำให้เกิดการวนซ้ำ (หัวหน้าที่เลือกอยู่ใต้คนนี้อยู่แล้ว) ไม่สามารถตั้งค่านี้ได้' });
+        if (guard.has(cur)) break;
+        guard.add(cur);
+        const r = await pool.query('SELECT manager_id FROM users WHERE id=$1', [cur]);
+        cur = r.rows[0]?.manager_id ?? null;
+      }
+    }
+
+    await pool.query('UPDATE users SET manager_id=$1 WHERE id=$2', [managerId, targetId]);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ======== API POSTS ========
 app.get('/api/posts', requireLogin, async (req, res) => {
   const r = await pool.query('SELECT * FROM posts ORDER BY pinned DESC, id DESC');

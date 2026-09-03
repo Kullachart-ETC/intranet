@@ -86,6 +86,7 @@ h1{font-size:22px;font-weight:700;margin-bottom:20px}
     <a class="top-tab" href="/org-docs/board.pdf" target="_blank"><i class="ti ti-users"></i> คณะกรรมการบริษัท</a>
     <a class="top-tab" href="/org-docs/management.pdf" target="_blank"><i class="ti ti-briefcase"></i> ทีมผู้บริหาร</a>
     <button class="top-tab active" id="tab-structure" onclick="goSites()"><i class="ti ti-sitemap"></i> โครงสร้างบริษัท</button>
+    <a class="top-tab" id="tab-edit-chain" href="/approval-chain-editor.html" style="display:none"><i class="ti ti-git-branch"></i> แก้ไขสายอนุมัติ</a>
   </div>
 
   <div class="crumb" id="crumb"></div>
@@ -296,7 +297,7 @@ function drawConnectors(members){
   try{
     const me = await fetch('/api/me').then(r=>r.json());
     if(me.error){ window.location.href='/login.html'; return; }
-    document.getElementById('nav-user').textContent = me.name;document.getElementById('nav-admin-link').style.display=me.role==='admin'?'':'none';
+    document.getElementById('nav-user').textContent = me.name;document.getElementById('nav-admin-link').style.display=me.role==='admin'?'':'none';document.getElementById('tab-edit-chain').style.display=me.role==='admin'?'':'none';
 
     orgData = await fetch('/api/org-chart').then(r=>r.ok?r.json():[]).catch(()=>[]);
     goSites();

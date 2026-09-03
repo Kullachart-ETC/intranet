@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>แก้ไขสายอนุมัติ - EARTH (THAILAND)</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.44.0/tabler-icons.min.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}body{font-family:'Sarabun',sans-serif;background:#F5F5F3;color:#1a1a18}
+.nav{background:#1a1a18;padding:0 24px;display:flex;align-items:center;gap:16px;height:52px;position:sticky;top:0;z-index:50}
+.nav-logo{color:#fff;font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px;text-decoration:none}
+.nav-logo img{height:32px;width:32px;object-fit:contain}
+.nav-links{display:flex;gap:4px;flex:1;flex-wrap:wrap}
+.nav-links a{color:#aaa;font-size:13px;padding:6px 10px;border-radius:6px;text-decoration:none;transition:.15s}
+.nav-links a:hover,.nav-links a.active{color:#fff;background:rgba(255,255,255,.1)}
+a.nav-home{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:#fff;color:#1D9E75;font-size:20px;box-shadow:0 2px 6px rgba(0,0,0,.25);transition:.15s}
+a.nav-home:hover{background:#1D9E75;color:#fff;transform:scale(1.08)}
+.nav-right{display:flex;align-items:center;gap:8px}
+.nav-toggle{display:none;background:none;border:none;color:#fff;font-size:20px;cursor:pointer;padding:4px 8px;border-radius:6px}
+.nav-toggle:hover{background:rgba(255,255,255,.1)}
+.search-box{display:flex;align-items:center;background:rgba(255,255,255,.1);border-radius:20px;padding:2px 4px 2px 10px}
+.search-box input{background:none;border:none;color:#fff;font-size:12px;font-family:inherit;width:110px;outline:none}
+.search-box input::placeholder{color:#888}
+.search-box button{background:none;border:none;color:#aaa;cursor:pointer;font-size:14px;padding:4px 6px}
+@media (max-width:760px){.nav{padding:0 12px}.nav-toggle{display:inline-flex;align-items:center;justify-content:center}.nav-links{display:none;position:absolute;top:52px;left:0;right:0;background:#1a1a18;flex-direction:column;align-items:flex-start;gap:2px;padding:10px;box-shadow:0 8px 20px rgba(0,0,0,.3);z-index:60}.nav-links.open{display:flex}.nav-links a:not(.nav-home){padding:10px 14px;width:100%}.nav-links .nav-home{margin-bottom:6px}.nav-user{display:none}}
+.nav-user{color:#ccc;font-size:12px}
+.btn-logout{font-size:12px;color:#aaa;background:none;border:1px solid #444;border-radius:6px;padding:4px 10px;cursor:pointer;font-family:inherit}
+.page{max-width:1100px;margin:0 auto;padding:32px 16px}
+h1{font-size:22px;font-weight:700;margin-bottom:8px}
+.sub{font-size:13px;color:#777;margin-bottom:20px;line-height:1.6}
+
+.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+.controls select{font-family:inherit;font-size:13.5px;padding:8px 12px;border-radius:8px;border:1px solid #ddd;background:#fff;min-width:220px}
+.hint{font-size:12px;color:#888}
+
+.empty{text-align:center;color:#aaa;padding:48px;font-size:14px}
+.admin-only-block{text-align:center;color:#A32D2D;padding:48px;font-size:14px}
+
+.root-zone{border:2px dashed #c7cdc5;border-radius:12px;padding:10px 16px;text-align:center;font-size:12.5px;color:#888;margin-bottom:24px;transition:.15s}
+.root-zone.drag-over{border-color:#1D9E75;background:#E8F5F0;color:#1D9E75;font-weight:600}
+
+.tree-wrap{overflow-x:auto;padding:10px 0 60px}
+.tree-canvas{position:relative;display:inline-block;min-width:100%;padding:20px 40px;box-sizing:border-box}
+#tree-svg{position:absolute;top:0;left:0;pointer-events:none}
+.org-row{display:flex;justify-content:center;gap:28px;position:relative;z-index:1;margin-bottom:56px;flex-wrap:wrap}
+.org-row:last-child{margin-bottom:0}
+
+.org-node{background:#fff;border:2px solid #e5e5e0;border-radius:12px;padding:12px 14px;min-width:160px;box-shadow:0 1px 4px rgba(0,0,0,.06);cursor:grab;touch-action:none;user-select:none;transition:border-color .1s,box-shadow .1s;position:relative}
+.org-node:active{cursor:grabbing}
+.org-node.dragging{opacity:.35}
+.org-node.drag-over{border-color:#1D9E75;box-shadow:0 0 0 3px rgba(29,158,117,.25)}
+.org-node.drag-invalid{border-color:#e24b4a;box-shadow:0 0 0 3px rgba(226,75,74,.2)}
+.org-node .avatar{width:40px;height:40px;border-radius:50%;background:#E8F5F0;color:#1D9E75;display:flex;align-items:center;justify-content:center;font-size:20px;margin:0 auto 6px}
+.org-node .n-name{font-size:13px;font-weight:700;text-align:center}
+.org-node .n-pos{font-size:11.5px;color:#1D9E75;text-align:center;margin-top:2px}
+.org-node .n-mgr{font-size:10.5px;color:#aaa;text-align:center;margin-top:4px}
+
+.ghost{position:fixed;pointer-events:none;z-index:200;opacity:.9;transform:translate(-50%,-50%) scale(1.04);box-shadow:0 8px 24px rgba(0,0,0,.25)}
+
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1a1a18;color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;z-index:300;box-shadow:0 6px 20px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.show{opacity:1}
+.toast.err{background:#A32D2D}
+</style>
+</head>
+<body>
+<nav class="nav">
+  <a href="/index.html" class="nav-logo"><img src="/logo.png" onerror="this.style.display='none'"> EARTH (THAILAND)</a>
+  <div class="nav-links" id="navLinks">
+    <a href="/index.html" class="nav-home" title="หน้าหลัก"><i class="ti ti-home"></i></a>
+    <a href="/org-chart.html">โครงสร้างองค์กร</a>
+    <a href="/index.html?section=admin">จัดการผู้ใช้</a>
+  </div>
+  <div class="nav-right"><span class="nav-user" id="nav-user"></span><button class="btn-logout" onclick="logout()">ออกจากระบบ</button></div>
+  <button class="nav-toggle" onclick="document.getElementById('navLinks').classList.toggle('open')" aria-label="เมนู"><i class="ti ti-menu-2"></i></button>
+</nav>
+<div class="page">
+  <h1>🔗 แก้ไขสายอนุมัติ</h1>
+  <div class="sub">เลือกแผนก แล้วลากชื่อคนไปวางบนกล่องของ "หัวหน้า" คนใหม่ เพื่อกำหนดใหม่ว่าใครอยู่ใต้ใคร (สายนี้ใช้ตัดสินลำดับการอนุมัติใบลา) — มีผลกับใบลาที่ยื่นใหม่หลังจากนี้เท่านั้น ใบลาที่ค้างอนุมัติอยู่จะไม่เปลี่ยนสายย้อนหลัง</div>
+
+  <div class="controls">
+    <select id="dept-select" onchange="onDeptChange()">
+      <option value="">-- เลือกแผนก --</option>
+    </select>
+    <span class="hint" id="dept-count"></span>
+  </div>
+
+  <div id="content"><div class="empty">กำลังโหลด...</div></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+async function logout(){await fetch('/api/logout',{method:'POST'});window.location.href='/login.html';}
+function esc(s){ return String(s??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+let allUsers = [];
+let deptMembers = [];
+let byIdAll = new Map();
+
+function showToast(msg, isErr){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (isErr ? ' err' : '');
+  clearTimeout(showToast._h);
+  showToast._h = setTimeout(()=>{ t.classList.remove('show'); }, 2600);
+}
+
+function populateDepts(){
+  const depts = [...new Set(allUsers.map(u=>u.dept).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'th'));
+  const sel = document.getElementById('dept-select');
+  sel.innerHTML = '<option value="">-- เลือกแผนก --</option>' + depts.map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join('');
+}
+
+function onDeptChange(){
+  const dept = document.getElementById('dept-select').value;
+  const content = document.getElementById('content');
+  const countEl = document.getElementById('dept-count');
+  if(!dept){ content.innerHTML = '<div class="empty">เลือกแผนกเพื่อเริ่มแก้ไข</div>'; countEl.textContent=''; return; }
+  deptMembers = allUsers.filter(u=>u.dept===dept);
+  countEl.textContent = `(${deptMembers.length} คน)`;
+  if(!deptMembers.length){ content.innerHTML = '<div class="empty">ไม่มีพนักงานในแผนกนี้</div>'; return; }
+  renderTree();
+}
+
+// สร้างผังจาก manager_id จริง (ไม่ใช่ลำดับตำแหน่ง org_level) เพื่อให้ตรงกับสายที่ใช้อนุมัติใบลา
+function renderTree(){
+  const content = document.getElementById('content');
+  const memberIds = new Set(deptMembers.map(u=>u.id));
+  const childrenOf = new Map();
+  deptMembers.forEach(u=>childrenOf.set(u.id, []));
+  const roots = [];
+  deptMembers.forEach(u=>{
+    if(u.manager_id && memberIds.has(u.manager_id)){
+      childrenOf.get(u.manager_id).push(u);
+    } else {
+      roots.push(u);
+    }
+  });
+
+  // BFS เป็นแถวตามความลึก กันลูปตายด้วย visited guard (เผื่อข้อมูลเก่าวนซ้ำ)
+  const rows = [];
+  const visited = new Set();
+  let frontier = roots.slice().sort((a,b)=>a.name.localeCompare(b.name,'th'));
+  while(frontier.length){
+    const row = [];
+    const next = [];
+    frontier.forEach(u=>{
+      if(visited.has(u.id)) return;
+      visited.add(u.id);
+      row.push(u);
+      (childrenOf.get(u.id)||[]).forEach(c=>{ if(!visited.has(c.id)) next.push(c); });
+    });
+    if(row.length) rows.push(row);
+    next.sort((a,b)=>a.name.localeCompare(b.name,'th'));
+    frontier = next;
+  }
+  const orphans = deptMembers.filter(u=>!visited.has(u.id));
+  if(orphans.length) rows.push(orphans);
+
+  const rowsHTML = rows.map(row=>`<div class="org-row">${row.map(nodeHTML).join('')}</div>`).join('');
+  content.innerHTML = `
+    <div class="root-zone" id="root-zone">🔝 ลากชื่อมาวางตรงนี้ เพื่อตั้งเป็น "ไม่มีหัวหน้า" (บนสุดของแผนก)</div>
+    <div class="tree-wrap"><div class="tree-canvas" id="tree-canvas"><svg id="tree-svg"></svg>${rowsHTML}</div></div>
+  `;
+  drawConnectors();
+  attachDragHandlers();
+}
+
+function nodeHTML(u){
+  const mgr = u.manager_id ? byIdAll.get(u.manager_id) : null;
+  const mgrTxt = mgr ? (deptMembers.some(m=>m.id===mgr.id) ? '' : `หัวหน้านอกแผนก: ${esc(mgr.name)}`) : '';
+  return `<div class="org-node" data-id="${u.id}">
+    <div class="avatar"><i class="ti ti-user"></i></div>
+    <div class="n-name">${esc(u.name)}</div>
+    ${u.position?`<div class="n-pos">${esc(u.position)}</div>`:''}
+    ${mgrTxt?`<div class="n-mgr">${mgrTxt}</div>`:''}
+  </div>`;
+}
+
+function drawConnectors(){
+  const canvas = document.getElementById('tree-canvas');
+  const svg = document.getElementById('tree-svg');
+  if(!canvas || !svg) return;
+  const canvasRect = canvas.getBoundingClientRect();
+  const w = canvas.scrollWidth, h = canvas.scrollHeight;
+  svg.setAttribute('width', w); svg.setAttribute('height', h);
+  svg.style.width = w+'px'; svg.style.height = h+'px';
+
+  const memberIds = new Set(deptMembers.map(u=>u.id));
+  let paths = '';
+  deptMembers.forEach(u=>{
+    if(!u.manager_id || !memberIds.has(u.manager_id)) return;
+    const childEl = canvas.querySelector(`[data-id="${u.id}"]`);
+    const parentEl = canvas.querySelector(`[data-id="${u.manager_id}"]`);
+    if(!childEl || !parentEl) return;
+    const c = childEl.getBoundingClientRect(), p = parentEl.getBoundingClientRect();
+    const x1 = p.left - canvasRect.left + p.width/2, y1 = p.bottom - canvasRect.top;
+    const x2 = c.left - canvasRect.left + c.width/2, y2 = c.top - canvasRect.top;
+    const midY = (y1+y2)/2;
+    paths += `<path d="M${x1},${y1} C${x1},${midY} ${x2},${midY} ${x2},${y2}" fill="none" stroke="#c7cdc5" stroke-width="2"/>`;
+  });
+  svg.innerHTML = paths;
+}
+
+// ===== Drag & drop (pointer events รองรับทั้งเมาส์และทัช) =====
+let drag = null; // { id, el, ghost }
+
+function descendantsOf(id){
+  const memberIds = new Set(deptMembers.map(u=>u.id));
+  const out = new Set();
+  let frontier = [id];
+  while(frontier.length){
+    const next = [];
+    frontier.forEach(pid=>{
+      deptMembers.forEach(u=>{
+        if(u.manager_id===pid && !out.has(u.id) && memberIds.has(u.id)){
+          out.add(u.id); next.push(u.id);
+        }
+      });
+    });
+    frontier = next;
+  }
+  return out;
+}
+
+function attachDragHandlers(){
+  document.querySelectorAll('.org-node').forEach(el=>{
+    el.addEventListener('pointerdown', onPointerDown);
+  });
+}
+
+function onPointerDown(e){
+  const el = e.currentTarget;
+  const id = parseInt(el.dataset.id);
+  e.preventDefault();
+  const rect = el.getBoundingClientRect();
+  const ghost = el.cloneNode(true);
+  ghost.classList.add('ghost');
+  ghost.style.width = rect.width+'px';
+  ghost.style.left = (e.clientX)+'px';
+  ghost.style.top = (e.clientY)+'px';
+  document.body.appendChild(ghost);
+  el.classList.add('dragging');
+  drag = { id, el, ghost, invalidSet: descendantsOf(id), lastTarget:null };
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp, { once:true });
+}
+
+function onPointerMove(e){
+  if(!drag) return;
+  drag.ghost.style.left = e.clientX+'px';
+  drag.ghost.style.top = e.clientY+'px';
+
+  document.querySelectorAll('.org-node.drag-over,.org-node.drag-invalid').forEach(n=>n.classList.remove('drag-over','drag-invalid'));
+  document.getElementById('root-zone')?.classList.remove('drag-over');
+
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  const nodeEl = under && under.closest('.org-node');
+  const rootZone = under && under.closest('#root-zone');
+
+  if(nodeEl){
+    const targetId = parseInt(nodeEl.dataset.id);
+    const invalid = targetId===drag.id || drag.invalidSet.has(targetId);
+    nodeEl.classList.add(invalid ? 'drag-invalid' : 'drag-over');
+    drag.lastTarget = { type:'node', id: targetId, invalid };
+  } else if(rootZone){
+    rootZone.classList.add('drag-over');
+    drag.lastTarget = { type:'root', invalid:false };
+  } else {
+    drag.lastTarget = null;
+  }
+}
+
+async function onPointerUp(e){
+  window.removeEventListener('pointermove', onPointerMove);
+  if(!drag) return;
+  const { id, el, ghost, lastTarget } = drag;
+  ghost.remove();
+  el.classList.remove('dragging');
+  document.querySelectorAll('.org-node.drag-over,.org-node.drag-invalid').forEach(n=>n.classList.remove('drag-over','drag-invalid'));
+  document.getElementById('root-zone')?.classList.remove('drag-over');
+  drag = null;
+
+  if(!lastTarget) return;
+  if(lastTarget.type==='node'){
+    if(lastTarget.invalid){ showToast('ตั้งค่านี้ไม่ได้ (ตัวเอง หรือทำให้เกิดการวนซ้ำ)', true); return; }
+    await setManager(id, lastTarget.id);
+  } else if(lastTarget.type==='root'){
+    await setManager(id, null);
+  }
+}
+
+async function setManager(userId, managerId){
+  try{
+    const r = await fetch('/api/users/'+userId+'/manager', {
+      method:'PUT', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ manager_id: managerId })
+    });
+    const data = await r.json();
+    if(!r.ok) throw new Error(data.error||'บันทึกไม่สำเร็จ');
+    const u = allUsers.find(x=>x.id===userId);
+    if(u) u.manager_id = managerId;
+    const dm = deptMembers.find(x=>x.id===userId);
+    if(dm) dm.manager_id = managerId;
+    showToast(managerId ? 'ตั้งหัวหน้าใหม่เรียบร้อย' : 'ตั้งเป็นไม่มีหัวหน้าเรียบร้อย');
+    renderTree();
+  }catch(e){
+    showToast('เกิดข้อผิดพลาด: '+e.message, true);
+  }
+}
+
+// เว็บฟอนต์ (Sarabun) โหลดเสร็จทีหลัง อาจทำให้ความกว้างกล่องเปลี่ยนหลังวาดเส้นเชื่อมไปแล้ว — วาดซ้ำเมื่อฟอนต์พร้อมและตอน resize
+document.fonts && document.fonts.ready && document.fonts.ready.then(()=>{
+  if(document.getElementById('tree-canvas')) drawConnectors();
+});
+window.addEventListener('resize', ()=>{
+  if(document.getElementById('tree-canvas')) drawConnectors();
+});
+
+(async()=>{
+  try{
+    const me = await fetch('/api/me').then(r=>r.json());
+    if(me.error){ window.location.href='/login.html'; return; }
+    document.getElementById('nav-user').textContent = me.name;
+    if(me.role !== 'admin'){
+      document.getElementById('content').innerHTML = '<div class="admin-only-block">หน้านี้สำหรับ Admin เท่านั้น</div>';
+      document.querySelector('.controls').style.display='none';
+      return;
+    }
+    allUsers = await fetch('/api/org-chart').then(r=>r.ok?r.json():[]).catch(()=>[]);
+    byIdAll = new Map(allUsers.map(u=>[u.id,u]));
+    populateDepts();
+    const preselect = new URLSearchParams(location.search).get('dept');
+    if(preselect && allUsers.some(u=>u.dept===preselect)){
+      document.getElementById('dept-select').value = preselect;
+      onDeptChange();
+    } else {
+      document.getElementById('content').innerHTML = '<div class="empty">เลือกแผนกเพื่อเริ่มแก้ไข</div>';
+    }
+  }catch(e){ window.location.href='/login.html'; }
+})();
+</script>
+<script src="/i18n.js"></script>
+</body></html>

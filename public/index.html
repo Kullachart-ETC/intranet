@@ -775,6 +775,7 @@ tr:last-child td{border-bottom:none}
     <div id="approval-chain-body"><div class="loading">กำลังโหลด...</div></div>
     <div class="modal-footer">
       <button class="btn" onclick="closeModal('approval-chain-modal')">ปิด</button>
+      <a class="btn btn-primary" id="approval-chain-edit-link" href="/approval-chain-editor.html" target="_blank">✏️ แก้ไขสายอนุมัติ (ลากวาง)</a>
     </div>
   </div>
 </div>
@@ -1260,6 +1261,8 @@ function renderUsersPage(){
 async function openApprovalChain(uid){
   const box=$('approval-chain-body');
   box.innerHTML='<div class="loading">กำลังโหลด...</div>';
+  const u=(state.users||[]).find(x=>x.id===uid);
+  $('approval-chain-edit-link').href='/approval-chain-editor.html'+(u&&u.dept?'?dept='+encodeURIComponent(u.dept):'');
   openModal('approval-chain-modal');
   try{
     const chain=await api('/users/'+uid+'/approval-chain');
