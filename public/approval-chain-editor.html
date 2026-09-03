@@ -39,21 +39,21 @@ h1{font-size:22px;font-weight:700;margin-bottom:8px}
 .root-zone{border:2px dashed #c7cdc5;border-radius:12px;padding:10px 16px;text-align:center;font-size:12.5px;color:#888;margin-bottom:24px;transition:.15s}
 .root-zone.drag-over{border-color:#1D9E75;background:#E8F5F0;color:#1D9E75;font-weight:600}
 
-.tree-wrap{overflow-x:auto;padding:10px 0 60px}
-.tree-canvas{position:relative;display:inline-block;min-width:100%;padding:20px 40px;box-sizing:border-box}
+.tree-wrap{overflow-x:auto;padding:10px 0 40px}
+.tree-canvas{position:relative;display:inline-block;padding:20px 40px;box-sizing:border-box}
 #tree-svg{position:absolute;top:0;left:0;pointer-events:none}
-.org-row{display:flex;justify-content:center;gap:28px;position:relative;z-index:1;margin-bottom:56px;flex-wrap:wrap}
+.org-row{display:flex;justify-content:center;gap:18px;position:relative;z-index:1;margin-bottom:44px;flex-wrap:nowrap;width:max-content;margin-left:auto;margin-right:auto}
 .org-row:last-child{margin-bottom:0}
 
-.org-node{background:#fff;border:2px solid #e5e5e0;border-radius:12px;padding:12px 14px;min-width:160px;box-shadow:0 1px 4px rgba(0,0,0,.06);cursor:grab;touch-action:none;user-select:none;transition:border-color .1s,box-shadow .1s;position:relative}
+.org-node{background:#fff;border:2px solid #e5e5e0;border-radius:10px;padding:8px 10px;min-width:118px;box-shadow:0 1px 4px rgba(0,0,0,.06);cursor:grab;touch-action:none;user-select:none;transition:border-color .1s,box-shadow .1s;position:relative;flex-shrink:0}
 .org-node:active{cursor:grabbing}
 .org-node.dragging{opacity:.35}
 .org-node.drag-over{border-color:#1D9E75;box-shadow:0 0 0 3px rgba(29,158,117,.25)}
 .org-node.drag-invalid{border-color:#e24b4a;box-shadow:0 0 0 3px rgba(226,75,74,.2)}
-.org-node .avatar{width:40px;height:40px;border-radius:50%;background:#E8F5F0;color:#1D9E75;display:flex;align-items:center;justify-content:center;font-size:20px;margin:0 auto 6px}
-.org-node .n-name{font-size:13px;font-weight:700;text-align:center}
-.org-node .n-pos{font-size:11.5px;color:#1D9E75;text-align:center;margin-top:2px}
-.org-node .n-mgr{font-size:10.5px;color:#aaa;text-align:center;margin-top:4px}
+.org-node .avatar{width:28px;height:28px;border-radius:50%;background:#E8F5F0;color:#1D9E75;display:flex;align-items:center;justify-content:center;font-size:14px;margin:0 auto 4px}
+.org-node .n-name{font-size:11.5px;font-weight:700;text-align:center;white-space:nowrap}
+.org-node .n-pos{font-size:10px;color:#1D9E75;text-align:center;margin-top:1px}
+.org-node .n-mgr{font-size:9.5px;color:#aaa;text-align:center;margin-top:3px;white-space:nowrap}
 
 .ghost{position:fixed;pointer-events:none;z-index:200;opacity:.9;transform:translate(-50%,-50%) scale(1.04);box-shadow:0 8px 24px rgba(0,0,0,.25)}
 
@@ -139,24 +139,27 @@ function renderTree(){
   roots.sort(byName);
   childrenOf.forEach(list=>list.sort(byName));
 
-  // แสดงแค่ 2 แถว: หัวแผนก แล้วทุกคนที่เหลือ "ระดับเดียวกัน" ทั้งหมด (ไม่ไล่เป็นขั้นบันไดตามความลึกจริง)
-  // เรียงลำดับด้วย DFS ตามสายจริง เพื่อให้คนสายเดียวกันอยู่ใกล้กัน เส้นเชื่อมจะได้ไม่พันกันเยอะ
-  // ตำแหน่งกล่อง "ระดับ" ไม่ได้บอกความลึกอีกต่อไป — เส้นเชื่อม + ป้ายชื่อหัวหน้าใต้ชื่อคือตัวบอกสายจริง
-  const flatRow = [];
-  const visited = new Set(roots.map(r=>r.id));
-  function dfs(u){
-    (childrenOf.get(u.id)||[]).forEach(c=>{
-      if(visited.has(c.id)) return;
-      visited.add(c.id);
-      flatRow.push(c);
-      dfs(c);
+  // จัดเป็นแถวตามความลึกจริง (BFS): หัวแผนกแถวบนสุด ลูกน้องตรงแถวถัดไป หลานแถวถัดไปอีก ฯลฯ
+  // กันลูปตายด้วย visited guard (เผื่อข้อมูลเก่าวนซ้ำ) แถวกว้างแค่ไหนก็ได้ เลื่อนดูทางขวาได้ (ไม่ตัดบรรทัด)
+  const rows = [];
+  const visited = new Set();
+  let frontier = roots.slice();
+  while(frontier.length){
+    const row = [];
+    const next = [];
+    frontier.forEach(u=>{
+      if(visited.has(u.id)) return;
+      visited.add(u.id);
+      row.push(u);
+      (childrenOf.get(u.id)||[]).forEach(c=>{ if(!visited.has(c.id)) next.push(c); });
     });
+    if(row.length) rows.push(row);
+    frontier = next;
   }
-  roots.forEach(dfs);
-  deptMembers.forEach(u=>{ if(!visited.has(u.id)){ visited.add(u.id); flatRow.push(u); } }); // กันไว้เผื่อข้อมูลวนซ้ำ
+  const orphans = deptMembers.filter(u=>!visited.has(u.id));
+  if(orphans.length) rows.push(orphans);
 
-  const rowsHTML = (roots.length?`<div class="org-row">${roots.map(nodeHTML).join('')}</div>`:'')
-    + (flatRow.length?`<div class="org-row">${flatRow.map(nodeHTML).join('')}</div>`:'');
+  const rowsHTML = rows.map(row=>`<div class="org-row">${row.map(nodeHTML).join('')}</div>`).join('');
   content.innerHTML = `
     <div class="root-zone" id="root-zone">🔝 ลากชื่อมาวางตรงนี้ เพื่อตั้งเป็น "ไม่มีหัวหน้า" (บนสุดของแผนก)</div>
     <div class="tree-wrap"><div class="tree-canvas" id="tree-canvas"><svg id="tree-svg"></svg>${rowsHTML}</div></div>
@@ -167,7 +170,7 @@ function renderTree(){
 
 function nodeHTML(u){
   const mgr = u.manager_id ? byIdAll.get(u.manager_id) : null;
-  const mgrTxt = mgr ? `หัวหน้า: ${esc(mgr.name)}${deptMembers.some(m=>m.id===mgr.id)?'':' (นอกแผนก)'}` : '';
+  const mgrTxt = (mgr && !deptMembers.some(m=>m.id===mgr.id)) ? `หัวหน้านอกแผนก: ${esc(mgr.name)}` : '';
   return `<div class="org-node" data-id="${u.id}">
     <div class="avatar"><i class="ti ti-user"></i></div>
     <div class="n-name">${esc(u.name)}</div>
