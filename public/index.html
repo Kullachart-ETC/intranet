@@ -506,8 +506,8 @@ tr:last-child td{border-bottom:none}
       <button class="btn btn-primary" style="background:#0F6E56" onclick="exportLeaveListExcel()">📊 Export Excel</button>
     </div>
     <div class="table-wrap"><table>
-      <thead><tr><th>เลขใบลา</th><th>ชื่อ</th><th>แผนก</th><th>ประเภท</th><th>ตั้งแต่วัน — ถึงวัน (เวลา)</th><th>จำนวนวัน</th><th>สถานะ</th><th>ผู้อนุมัติ</th><th>ทำรายการล่าสุด</th><th>จัดการ</th></tr></thead>
-      <tbody id="lr-table-body"><tr><td colspan="10" style="text-align:center;color:#aaa">กำลังโหลด...</td></tr></tbody>
+      <thead><tr><th>เลขใบลา</th><th>วันที่/เวลาที่ยื่น</th><th>ชื่อ</th><th>แผนก</th><th>ประเภท</th><th>ตั้งแต่วัน — ถึงวัน (เวลา)</th><th>จำนวนวัน</th><th>สถานะ</th><th>ผู้อนุมัติ</th><th>ทำรายการล่าสุด</th><th>จัดการ</th></tr></thead>
+      <tbody id="lr-table-body"><tr><td colspan="11" style="text-align:center;color:#aaa">กำลังโหลด...</td></tr></tbody>
     </table></div>
     <div style="display:flex;gap:10px;align-items:center;justify-content:center;margin-top:12px">
       <button class="btn btn-sm" onclick="changeLrPage(-1)">‹ ก่อนหน้า</button>
@@ -1124,12 +1124,12 @@ async function loadLeaveReportList(){
   if(to)qs.set('date_to',to);
   if(status)qs.set('status',status);
   const body=$('lr-table-body');
-  body.innerHTML='<tr><td colspan="10" style="text-align:center;color:#aaa">กำลังโหลด...</td></tr>';
+  body.innerHTML='<tr><td colspan="11" style="text-align:center;color:#aaa">กำลังโหลด...</td></tr>';
   try{
     state.lrRows=await api('/leave/report-list'+(qs.toString()?'?'+qs.toString():''));
     state.lrPage=1;
     renderLrPage();
-  }catch(e){body.innerHTML=`<tr><td colspan="10" style="text-align:center;color:#e24b4a">โหลดไม่สำเร็จ: ${e.message}</td></tr>`;}
+  }catch(e){body.innerHTML=`<tr><td colspan="11" style="text-align:center;color:#e24b4a">โหลดไม่สำเร็จ: ${e.message}</td></tr>`;}
 }
 function clearLeaveReportListFilter(){
   $('lr-from').value='';$('lr-to').value='';$('lr-status').value='';
@@ -1150,10 +1150,10 @@ function renderLrPage(){
   $('lr-count').textContent=`(${rows.length} รายการ)`;
   $('lr-page-label').textContent=`หน้า ${state.lrPage} / ${totalPages}`;
   const body=$('lr-table-body');
-  if(!pageRows.length){body.innerHTML='<tr><td colspan="10" style="text-align:center;color:#aaa">ไม่พบรายการ</td></tr>';return;}
+  if(!pageRows.length){body.innerHTML='<tr><td colspan="11" style="text-align:center;color:#aaa">ไม่พบรายการ</td></tr>';return;}
   const fmtDT=dt=>{const d=new Date(dt);return `${d.toLocaleDateString('th-TH')} ${d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})}`;};
   const statusBadge=s=>s==='pending'?'<span class="status-pending">รออนุมัติ</span>':s==='approved'?'<span class="status-approved">อนุมัติแล้ว</span>':'<span class="status-rejected">ไม่อนุมัติ</span>';
-  body.innerHTML=pageRows.map(l=>`<tr><td><code>${l.leave_no}</code></td><td>${l.user_name||'-'}</td><td>${l.dept||'-'}</td><td>${LEAVE_NAMES[l.leave_type]||l.leave_type}</td><td style="font-size:12px">${fmtDT(l.start_datetime)} — ${fmtDT(l.end_datetime)}</td><td>${parseFloat(l.days||0).toFixed(2)}</td><td>${statusBadge(l.status)}</td><td>${l.approver_name||'-'}</td><td style="font-size:12px">${l.last_action_by?`${l.last_action_by}<br>${fmtDT(l.last_action_at)}`:'-'}</td><td style="display:flex;gap:4px"><button class="btn btn-sm" onclick="openLeaveTimeline(${l.id})">ประวัติ</button>${l.status==='pending'?`<button class="btn btn-sm btn-danger" onclick="adminDeleteLeave(${l.id||0})">ลบ</button>`:''}</td></tr>`).join('');
+  body.innerHTML=pageRows.map(l=>`<tr><td><code>${l.leave_no}</code></td><td style="font-size:12px">${fmtDT(l.created_at)}</td><td>${l.user_name||'-'}</td><td>${l.dept||'-'}</td><td>${LEAVE_NAMES[l.leave_type]||l.leave_type}</td><td style="font-size:12px">${fmtDT(l.start_datetime)} — ${fmtDT(l.end_datetime)}</td><td>${parseFloat(l.days||0).toFixed(2)}</td><td>${statusBadge(l.status)}</td><td>${l.approver_name||'-'}</td><td style="font-size:12px">${l.last_action_by?`${l.last_action_by}<br>${fmtDT(l.last_action_at)}`:'-'}</td><td style="display:flex;gap:4px"><button class="btn btn-sm" onclick="openLeaveTimeline(${l.id})">ประวัติ</button>${l.status==='pending'?`<button class="btn btn-sm btn-danger" onclick="adminDeleteLeave(${l.id||0})">ลบ</button>`:''}</td></tr>`).join('');
 }
 async function openLeaveTimeline(id){
   const box=$('leave-timeline-body');

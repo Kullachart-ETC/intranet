@@ -2175,16 +2175,19 @@ app.get('/api/admin/leave-list-excel', requireLogin, requireLeaveReportAccess, a
                      from&&`ตั้งแต่: ${from}`, to&&`ถึง: ${to}`].filter(Boolean);
     if (filters.length) aoa.push(['ตัวกรอง: ' + filters.join(', ')]);
     aoa.push([]);
-    aoa.push(['ลำดับ','เลขใบลา','รหัส','ชื่อ-นามสกุล','แผนก','ประเภทการลา','สถานะ',
+    aoa.push(['ลำดับ','เลขใบลา','วันที่/เวลาที่ยื่นใบลา','รหัส','ชื่อ-นามสกุล','แผนก','ประเภทการลา','สถานะ',
               'วันเริ่มลา','เวลาเริ่ม','วันสิ้นสุด','เวลาสิ้นสุด','จำนวน (ชม.)','จำนวน (วัน)','เหตุผล','ผู้อนุมัติ',
               'ทำรายการล่าสุดโดย','วันที่/เวลาที่ทำรายการล่าสุด']);
 
     rows.forEach((l, i) => {
       const s = new Date(l.start_datetime);
       const e = new Date(l.end_datetime);
+      const created = l.created_at ? new Date(l.created_at) : null;
       const lastAction = l.last_action_at ? new Date(l.last_action_at) : null;
       aoa.push([
-        i+1, l.leave_no, l.username, l.uname, l.dept,
+        i+1, l.leave_no,
+        created ? `${created.toLocaleDateString('th-TH',{timeZone:'Asia/Bangkok'})} ${created.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'})}` : '-',
+        l.username, l.uname, l.dept,
         LEAVE_LABEL[l.leave_type]||l.leave_type,
         STATUS_LABEL[l.status]||l.status,
         s.toLocaleDateString('th-TH',{timeZone:'Asia/Bangkok'}),
@@ -2202,8 +2205,8 @@ app.get('/api/admin/leave-list-excel', requireLogin, requireLeaveReportAccess, a
     aoa.push([`รวมทั้งหมด ${rows.length} รายการ`]);
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [5,14,9,20,12,18,10,12,8,12,8,10,8,28,16,16,20].map(w=>({wch:w}));
-    ws['!merges'] = [{s:{r:0,c:0},e:{r:0,c:16}}];
+    ws['!cols'] = [5,14,20,9,20,12,18,10,12,8,12,8,10,8,28,16,16,20].map(w=>({wch:w}));
+    ws['!merges'] = [{s:{r:0,c:0},e:{r:0,c:17}}];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'รายการใบลา');
 
