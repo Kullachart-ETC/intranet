@@ -459,11 +459,17 @@ async function generateLeaveNo() {
 async function buildApprovalChain(userId) {
   const chain = [];
   const seen = new Set([userId]);
+  const userR = await pool.query('SELECT dept FROM users WHERE id=$1', [userId]);
+  const dept = userR.rows[0]?.dept;
   let currentId = userId;
   while (true) {
     const r = await pool.query('SELECT manager_id FROM users WHERE id=$1', [currentId]);
     const managerId = r.rows[0]?.manager_id;
     if (!managerId || seen.has(managerId)) break;
+    // ไต่เฉพาะสายภายในแผนกเดียวกับผู้ยื่น ("ในฝ่ายนั้น" ตามที่ระบุไว้ในเงื่อนไข) — พอออกนอกแผนก
+    // (เช่น หัวหน้าแผนกรายงานตรงกับผู้บริหารข้ามแผนก) ให้หยุดที่คนสุดท้ายในแผนกเป็นขั้นสุดท้าย
+    const mgrR = await pool.query('SELECT dept FROM users WHERE id=$1', [managerId]);
+    if (mgrR.rows[0]?.dept !== dept) break;
     chain.push(managerId);
     seen.add(managerId);
     currentId = managerId;
