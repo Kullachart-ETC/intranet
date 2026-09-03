@@ -458,6 +458,18 @@ async function generateLeaveNo() {
   return `${prefix}${String(next).padStart(4,'0')}`;
 }
 
+// แปลง TIMESTAMP naive string (เวลาไทยตรงๆ อยู่แล้ว เพราะ types.setTypeParser คืนมาเป็น string ดิบ) เป็นวัน/เดือน/ปี พ.ศ. + เวลา
+// ห้ามพึ่ง `new Date(str)` แล้วค่อย format ด้วย timeZone:'Asia/Bangkok' เด็ดขาดในโค้ดฝั่ง server — เพราะ server (Railway) รันเป็น UTC,
+// new Date() จะตีความ digits ที่เป็นเวลาไทยอยู่แล้วว่าเป็น UTC แล้วพอ format แบบระบุ timeZone ก็จะยิ่งบวกเวลาไทยซ้ำเข้าไปอีก 7 ชม.
+// (ฝั่ง browser ไม่มีปัญหานี้เพราะเครื่อง user ตั้งเขตเวลาไทยอยู่แล้ว จึงยังใช้ new Date()+toLocaleString แบบเดิมได้ปกติ)
+function fmtThaiDateTime(str) {
+  if (!str) return { date: '-', time: '-' };
+  const m = String(str).match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (!m) return { date: '-', time: '-' };
+  const [, y, mo, d, h, mi] = m;
+  return { date: `${parseInt(d, 10)}/${parseInt(mo, 10)}/${parseInt(y, 10) + 543}`, time: `${h}:${mi}` };
+}
+
 // ไล่สาย manager_id ของผู้ยื่นขึ้นไปเรื่อยๆ จนไม่มีหัวหน้าอีกต่อไป = ลำดับผู้อนุมัติทั้งหมด (ใกล้สุด -> ไกลสุด)
 // ถ้าไม่มีหัวหน้าเลยตั้งแต่แรก (เช่น Director) fallback เป็น admin id ต่ำสุด (เหมือนพฤติกรรมเดิมของระบบ)
 async function buildApprovalChain(userId) {
@@ -2184,25 +2196,22 @@ app.get('/api/admin/leave-list-excel', requireLogin, requireLeaveReportAccess, a
               'ทำรายการล่าสุดโดย','วันที่/เวลาที่ทำรายการล่าสุด']);
 
     rows.forEach((l, i) => {
-      const s = new Date(l.start_datetime);
-      const e = new Date(l.end_datetime);
-      const created = l.created_at ? new Date(l.created_at) : null;
-      const lastAction = l.last_action_at ? new Date(l.last_action_at) : null;
+      const s = fmtThaiDateTime(l.start_datetime);
+      const e = fmtThaiDateTime(l.end_datetime);
+      const created = fmtThaiDateTime(l.created_at);
+      const lastAction = fmtThaiDateTime(l.last_action_at);
       aoa.push([
         i+1, l.leave_no,
-        created ? `${created.toLocaleDateString('th-TH',{timeZone:'Asia/Bangkok'})} ${created.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'})}` : '-',
+        l.created_at ? `${created.date} ${created.time}` : '-',
         l.username, l.uname, l.dept,
         LEAVE_LABEL[l.leave_type]||l.leave_type,
         STATUS_LABEL[l.status]||l.status,
-        s.toLocaleDateString('th-TH',{timeZone:'Asia/Bangkok'}),
-        s.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'}),
-        e.toLocaleDateString('th-TH',{timeZone:'Asia/Bangkok'}),
-        e.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'}),
+        s.date, s.time, e.date, e.time,
         Math.round(parseFloat(l.hours||0)*100)/100,
         Math.round(parseFloat(l.days||0)*100)/100,
         l.reason||'', l.approver_name||'-',
         l.last_action_by||'-',
-        lastAction ? `${lastAction.toLocaleDateString('th-TH',{timeZone:'Asia/Bangkok'})} ${lastAction.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'})}` : '-'
+        l.last_action_at ? `${lastAction.date} ${lastAction.time}` : '-'
       ]);
     });
     aoa.push([]);
@@ -2445,17 +2454,14 @@ app.get('/api/admin/leave-report-excel', requireLogin, requireAdmin, async (req,
 
     for (const l of leaves) {
       const u = userMap[l.user_id] || {};
-      const s = new Date(l.start_datetime);
-      const e = new Date(l.end_datetime);
+      const s = fmtThaiDateTime(l.start_datetime);
+      const e = fmtThaiDateTime(l.end_datetime);
       detailRows.push([
         u.username||'', l.uname, l.dept,
         l.leave_no,
         LEAVE_LABEL[l.leave_type] || l.leave_type,
         STATUS_LABEL[l.status] || l.status,
-        s.toLocaleDateString('th-TH',{timeZone:'Asia/Bangkok'}),
-        s.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'}),
-        e.toLocaleDateString('th-TH',{timeZone:'Asia/Bangkok'}),
-        e.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'}),
+        s.date, s.time, e.date, e.time,
         Math.round(parseFloat(l.hours||0)*100)/100,
         Math.round(parseFloat(l.days||0)*100)/100,
         l.reason||''
