@@ -546,7 +546,8 @@ tr:last-child td{border-bottom:none}
       <div class="form-row" style="margin:0"><label>รหัสผ่าน</label><input id="new-password" type="password" placeholder="••••••••"></div>
       <div class="form-row" style="margin:0"><label>ชื่อ-นามสกุล</label><input id="new-name" type="text" placeholder="สมชาย ใจดี"></div>
       <div class="form-row" style="margin:0"><label>ฝ่าย</label><input id="new-dept" type="text" placeholder="IT"></div>
-      <div class="form-row" style="margin:0"><label>Email</label><input id="new-email" type="email" placeholder="somchai@earth-th.com"></div>
+      <div class="form-row" style="margin:0"><label>Email (ไม่บังคับ)</label><input id="new-email" type="email" placeholder="somchai@earth-th.com"></div>
+      <div class="form-row" style="margin:0"><label>วันเกิด (ไม่บังคับ)</label><input id="new-birth-date" type="date"></div>
       <div class="form-row" style="margin:0"><label>วันที่เริ่มงาน</label><input id="new-start-date" type="date"></div>
       <div class="form-row" style="margin:0"><label>หัวหน้า</label><select id="new-manager"></select></div>
       <div class="form-row" style="margin:0"><label>โควต้าลาพักร้อน (วัน/ปี)</label><input id="new-quota" type="number" value="6" min="0" max="30"></div>
@@ -600,8 +601,8 @@ tr:last-child td{border-bottom:none}
     <h3>รายชื่อผู้ใช้ทั้งหมด <span id="users-count" style="font-weight:400;font-size:13px;color:#888"></span></h3>
     <div class="form-row" style="margin:0 0 10px;max-width:280px"><input type="text" id="users-search" placeholder="ค้นหาชื่อ/username/ฝ่าย..." oninput="onUsersSearch()"></div>
     <div class="table-wrap"><table>
-      <thead><tr><th>ชื่อผู้ใช้</th><th>ชื่อ</th><th>ฝ่าย</th><th>Email</th><th>หัวหน้า</th><th>โควต้าลา</th><th>สิทธิ์</th><th>ดูรายงานการลา</th><th id="att-col-header" style="display:none">เช็คอิน-เอาท์</th><th>จัดการ</th></tr></thead>
-      <tbody id="users-table"><tr><td colspan="10" style="text-align:center;color:#aaa">กำลังโหลด...</td></tr></tbody>
+      <thead><tr><th>ชื่อผู้ใช้</th><th>ชื่อ</th><th>ฝ่าย</th><th>Email</th><th>วันเกิด</th><th>หัวหน้า</th><th>โควต้าลา</th><th>สิทธิ์</th><th>ดูรายงานการลา</th><th id="att-col-header" style="display:none">เช็คอิน-เอาท์</th><th>จัดการ</th></tr></thead>
+      <tbody id="users-table"><tr><td colspan="11" style="text-align:center;color:#aaa">กำลังโหลด...</td></tr></tbody>
     </table></div>
     <div style="display:flex;gap:10px;align-items:center;justify-content:center;margin-top:12px">
       <button class="btn btn-sm" onclick="changeUsersPage(-1)">‹ ก่อนหน้า</button>
@@ -1257,12 +1258,12 @@ function renderUsersPage(){
 
   const sites=state.workSites||[];
   const siteOpts=uid=>'<option value="">-- ไม่ระบุสาขา --</option>'+sites.map(s=>`<option value="${s.id}" ${users.find(u=>u.id===uid).attendance_site_id===s.id?'selected':''}>${s.name}</option>`).join('');
-  if(!pageUsers.length){$('users-table').innerHTML='<tr><td colspan="10" style="text-align:center;color:#aaa">ไม่พบผู้ใช้</td></tr>';return;}
+  if(!pageUsers.length){$('users-table').innerHTML='<tr><td colspan="11" style="text-align:center;color:#aaa">ไม่พบผู้ใช้</td></tr>';return;}
   $('users-table').innerHTML=pageUsers.map(u=>{
     const mgr=users.find(x=>x.id===u.manager_id);
     const attCell=ATTENDANCE_ENABLED?`<td style="font-size:12px"><label style="display:flex;align-items:center;gap:4px;white-space:nowrap"><input type="checkbox" id="att-chk-${u.id}" ${u.attendance_tracking?'checked':''} onchange="saveUserAttendance(${u.id})"> เปิดใช้</label><select id="att-site-${u.id}" onchange="saveUserAttendance(${u.id})" style="margin-top:4px;font-size:11px;padding:2px">${siteOpts(u.id)}</select></td>`:'<td style="display:none"></td>';
     const lrAccessCell=u.role==='admin'?'<td style="font-size:12px;color:#aaa">admin</td>':`<td><input type="checkbox" ${u.can_view_leave_report?'checked':''} onchange="saveUserLeaveReportAccess(${u.id},this.checked)"></td>`;
-    return`<tr><td><code>${u.username}</code></td><td>${u.name}${u.active_session_id?' <span title="กำลังเข้าสู่ระบบอยู่" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#e24b4a;margin-left:4px"></span>':''}</td><td>${u.dept}</td><td style="font-size:12px">${u.email||'—'}</td><td style="font-size:12px">${mgr?mgr.name:'—'}</td><td>${u.annual_leave_quota||6} วัน</td><td><span class="role-badge role-${u.role}">${u.role}</span></td>${lrAccessCell}${attCell}<td style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn btn-sm" onclick="openPwModal(${u.id})">รหัสผ่าน</button><button class="btn btn-sm" onclick="openApprovalChain(${u.id})">สายอนุมัติ</button>${u.active_session_id?`<button class="btn btn-sm" onclick="forceLogout(${u.id})">ปลดล็อก session</button>`:''}<button class="btn btn-sm btn-danger" onclick="deleteUser(${u.id})">ลบ</button></td></tr>`;
+    return`<tr><td><code>${u.username}</code></td><td>${u.name}${u.active_session_id?' <span title="กำลังเข้าสู่ระบบอยู่" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#e24b4a;margin-left:4px"></span>':''}</td><td>${u.dept}</td><td style="font-size:12px">${u.email||'—'}</td><td style="font-size:12px">${u.birth_date?(()=>{const[y,m,d]=u.birth_date.split('-');return `${+d}/${+m}/${+y+543}`;})():'—'}</td><td style="font-size:12px">${mgr?mgr.name:'—'}</td><td>${u.annual_leave_quota||6} วัน</td><td><span class="role-badge role-${u.role}">${u.role}</span></td>${lrAccessCell}${attCell}<td style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn btn-sm" onclick="openPwModal(${u.id})">รหัสผ่าน</button><button class="btn btn-sm" onclick="openApprovalChain(${u.id})">สายอนุมัติ</button>${u.active_session_id?`<button class="btn btn-sm" onclick="forceLogout(${u.id})">ปลดล็อก session</button>`:''}<button class="btn btn-sm btn-danger" onclick="deleteUser(${u.id})">ลบ</button></td></tr>`;
   }).join('');
 }
 async function openApprovalChain(uid){
@@ -1317,9 +1318,9 @@ async function deleteWorkSite(id){
 async function addUser(){
   const alertEl=$('admin-alert');alertEl.className='alert';alertEl.textContent='';
   try{
-    await api('/users','POST',{username:$('new-username').value.trim(),password:$('new-password').value,name:$('new-name').value.trim(),dept:$('new-dept').value.trim(),role:$('new-role').value,email:$('new-email').value.trim(),manager_id:$('new-manager').value||null,start_date:$('new-start-date').value||null,annual_leave_quota:$('new-quota').value||6,work_schedule:$('new-schedule').value||'office',position:$('new-position').value.trim()||null,tel_ext:$('new-tel-ext').value.trim()||null,org_site:$('new-org-site').value||null,org_level:$('new-org-level').value||null});
+    await api('/users','POST',{username:$('new-username').value.trim(),password:$('new-password').value,name:$('new-name').value.trim(),dept:$('new-dept').value.trim(),role:$('new-role').value,email:$('new-email').value.trim(),manager_id:$('new-manager').value||null,start_date:$('new-start-date').value||null,birth_date:$('new-birth-date').value||null,annual_leave_quota:$('new-quota').value||6,work_schedule:$('new-schedule').value||'office',position:$('new-position').value.trim()||null,tel_ext:$('new-tel-ext').value.trim()||null,org_site:$('new-org-site').value||null,org_level:$('new-org-level').value||null});
     alertEl.className='alert alert-ok';alertEl.textContent='เพิ่มผู้ใช้สำเร็จ';
-    ['new-username','new-password','new-name','new-dept','new-email','new-start-date','new-position','new-tel-ext'].forEach(id=>$(id).value='');
+    ['new-username','new-password','new-name','new-dept','new-email','new-birth-date','new-start-date','new-position','new-tel-ext'].forEach(id=>$(id).value='');
     loadUsers();loadUsersForSelect();
   }catch(e){alertEl.className='alert alert-err';alertEl.textContent=e.message;}
 }

@@ -153,6 +153,7 @@ async function initDB() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS attendance_site_id INTEGER;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS attendance_tracking BOOLEAN DEFAULT false;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS can_view_leave_report BOOLEAN DEFAULT false;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date DATE;
     CREATE TABLE IF NOT EXISTS attendance_logs (
       id SERIAL PRIMARY KEY,
       user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
@@ -610,7 +611,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // ======== API USERS ========
 app.get('/api/users', requireLogin, requireAdmin, async (req, res) => {
-  const r = await pool.query('SELECT id,username,name,dept,role,email,manager_id,start_date,annual_leave_quota,position,tel_ext,org_site,org_level,active_session_id,attendance_tracking,attendance_site_id,can_view_leave_report FROM users ORDER BY id');
+  const r = await pool.query("SELECT id,username,name,dept,role,email,manager_id,start_date,to_char(birth_date,'YYYY-MM-DD') AS birth_date,annual_leave_quota,position,tel_ext,org_site,org_level,active_session_id,attendance_tracking,attendance_site_id,can_view_leave_report FROM users ORDER BY id");
   res.json(r.rows);
 });
 // เปิด/ปิดสิทธิ์ดูรายงานการลาให้ user รายคน (ไม่ใช่ admin เต็มรูปแบบ แค่ดู/export รายงานการลาได้)
@@ -633,14 +634,14 @@ app.put('/api/users/:id/force-logout', requireLogin, requireAdmin, async (req, r
   res.json({ ok: true });
 });
 app.post('/api/users', requireLogin, requireAdmin, async (req, res) => {
-  const { username, password, name, dept, role, email, manager_id, start_date, annual_leave_quota, work_schedule, position, tel_ext, org_site, org_level } = req.body;
+  const { username, password, name, dept, role, email, manager_id, start_date, birth_date, annual_leave_quota, work_schedule, position, tel_ext, org_site, org_level } = req.body;
   if (!username || !password || !name) return res.status(400).json({ error: 'กรอกข้อมูลให้ครบ' });
   const exists = await pool.query('SELECT id FROM users WHERE username=$1', [username]);
   if (exists.rows.length > 0) return res.status(409).json({ error: 'ชื่อผู้ใช้นี้มีแล้ว' });
   const hash = bcrypt.hashSync(password, 10);
   await pool.query(
-    'INSERT INTO users (username,password,name,dept,role,email,manager_id,start_date,annual_leave_quota,work_schedule,position,tel_ext,org_site,org_level) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
-    [username, hash, name, dept, role||'user', email, manager_id||null, start_date||null, annual_leave_quota||6, work_schedule||'office', position||null, tel_ext||null, org_site||null, org_level||null]
+    'INSERT INTO users (username,password,name,dept,role,email,manager_id,start_date,birth_date,annual_leave_quota,work_schedule,position,tel_ext,org_site,org_level) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)',
+    [username, hash, name, dept, role||'user', (email||'').trim()||null, manager_id||null, start_date||null, birth_date||null, annual_leave_quota||6, work_schedule||'office', position||null, tel_ext||null, org_site||null, org_level||null]
   );
   res.json({ ok: true });
 });
@@ -655,10 +656,10 @@ app.put('/api/users/:id/password', requireLogin, requireAdmin, async (req, res) 
   res.json({ ok: true });
 });
 app.put('/api/users/:id', requireLogin, requireAdmin, async (req, res) => {
-  const { name, dept, role, email, manager_id, start_date, annual_leave_quota, position, tel_ext, org_site, org_level } = req.body;
+  const { name, dept, role, email, manager_id, start_date, birth_date, annual_leave_quota, position, tel_ext, org_site, org_level } = req.body;
   await pool.query(
-    'UPDATE users SET name=$1,dept=$2,role=$3,email=$4,manager_id=$5,start_date=$6,annual_leave_quota=$7,position=$8,tel_ext=$9,org_site=$10,org_level=$11 WHERE id=$12',
-    [name, dept, role, email, manager_id||null, start_date||null, annual_leave_quota||6, position||null, tel_ext||null, org_site||null, org_level||null, req.params.id]
+    'UPDATE users SET name=$1,dept=$2,role=$3,email=$4,manager_id=$5,start_date=$6,annual_leave_quota=$7,position=$8,tel_ext=$9,org_site=$10,org_level=$11,birth_date=$12 WHERE id=$13',
+    [name, dept, role, (email||'').trim()||null, manager_id||null, start_date||null, annual_leave_quota||6, position||null, tel_ext||null, org_site||null, org_level||null, birth_date||null, req.params.id]
   );
   res.json({ ok: true });
 });
@@ -1381,12 +1382,13 @@ app.get('/api/users/template', requireLogin, requireAdmin, (req, res) => {
     ['กรุณากรอกข้อมูลตั้งแต่แถวที่ 5 เป็นต้นไป'],
     ['(*) = จำเป็นต้องกรอก'],
     [
-      'รหัสพนักงาน', 'ชื่อ(*)', 'นามสกุล(*)', 'Email(*)',
+      'รหัสพนักงาน', 'ชื่อ(*)', 'นามสกุล(*)', 'Email (ไม่บังคับ)',
       'แผนก(*)', 'ตำแหน่ง', 'วันเริ่มงาน (YYYY-MM-DD)', 'ประเภทพนักงาน',
       'รหัสหัวหน้า', 'Username(*)', 'Password(*)', 'Role(*) (admin/user)',
       'โควต้าพักร้อน (ชม.)', 'โควต้าลาป่วย (ชม.)', 'โควต้าลากิจ (ชม.)', 'หมายเหตุ',
       'เบอร์โทรภายใน', 'Site (Head Office/Branch/Factory1/Factory2)',
-      'ระดับตำแหน่ง 1-8 (1=Sr.Manager 2=Manager 3=Vice Manager 4=Asst.Manager 5=Senior Supervisor 6=Supervisor 7=Chief 8=Staff)'
+      'ระดับตำแหน่ง 1-8 (1=Sr.Manager 2=Manager 3=Vice Manager 4=Asst.Manager 5=Senior Supervisor 6=Supervisor 7=Chief 8=Staff)',
+      'วันเกิด (YYYY-MM-DD)'
     ]
   ];
 
@@ -1396,11 +1398,11 @@ app.get('/api/users/template', requireLogin, requireAdmin, (req, res) => {
      'IT','Developer','2023-01-01','full-time',
      '','somchai','Pass1234','user',
      '98','','','',
-     '109','Head Office','2']
+     '109','Head Office','2','1990-05-20']
   ];
 
   const ws = XLSX.utils.aoa_to_sheet([...headers, ...example]);
-  ws['!cols'] = Array(19).fill({ wch: 18 });
+  ws['!cols'] = Array(20).fill({ wch: 18 });
   XLSX.utils.book_append_sheet(wb, ws, 'Employee_Template');
 
   const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
@@ -1446,7 +1448,7 @@ app.post('/api/users/bulk-upload', requireLogin, requireAdmin,
           dept, position, startDate, empType,
           supervisorEmpId, _usernameCol, password, role,
           annualHours, sickHours, personalHours, notes,
-          telExt, orgSiteRaw, orgLevelRaw
+          telExt, orgSiteRaw, orgLevelRaw, birthRaw
         ] = row;
 
         // ใช้ รหัสพนักงาน (A) เป็น username เสมอ
@@ -1457,8 +1459,7 @@ app.post('/api/users/bulk-upload', requireLogin, requireAdmin,
         if (!empId)          missing.push('รหัสพนักงาน (A)');
         if (!firstName)      missing.push('ชื่อ (B)');
         if (!lastName)       missing.push('นามสกุล (C)');
-        if (!email)          missing.push('อีเมล (D)');
-        if (!dept)           missing.push('แผนก (E)');
+        if (!dept)          missing.push('แผนก (E)');
         if (!password)       missing.push('Password (K)');
         if (!role)           missing.push('Role (L)');
 
@@ -1490,6 +1491,23 @@ app.post('/api/users/bulk-upload', requireLogin, requireAdmin,
             }
           }
 
+          // วันเกิด: ไม่บังคับ รับทั้งเซลล์วันที่ของ Excel และข้อความ YYYY-MM-DD (ถ้าปีเกิน 2400 ถือเป็น พ.ศ. แล้วลบ 543)
+          let birthDate = null;
+          if (birthRaw) {
+            let y, mo, d;
+            if (birthRaw instanceof Date && !isNaN(birthRaw)) {
+              [y, mo, d] = birthRaw.toISOString().split('T')[0].split('-').map(Number);
+            } else {
+              const bm = String(birthRaw).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+              if (bm) [y, mo, d] = [+bm[1], +bm[2], +bm[3]];
+            }
+            if (y && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+              if (y > 2400) y -= 543;
+              birthDate = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+            }
+          }
+          const emailClean = email ? String(email).trim() : null;
+
           // annual_leave_quota เก็บเป็น วัน (ปัดเศษ)
           const annualH = parseFloat(annualHours) || (6 * WORK_HOURS);
           const annualDays = Math.round(annualH / WORK_HOURS);
@@ -1504,14 +1522,15 @@ app.post('/api/users/bulk-upload', requireLogin, requireAdmin,
           const orgLevel      = (orgLevelNum >= 1 && orgLevelNum <= 8) ? orgLevelNum : null;
 
           const upsertResult = await pool.query(
-            `INSERT INTO users (username,password,name,dept,role,email,start_date,annual_leave_quota,work_schedule,position,tel_ext,org_site,org_level)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+            `INSERT INTO users (username,password,name,dept,role,email,start_date,annual_leave_quota,work_schedule,position,tel_ext,org_site,org_level,birth_date)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
              ON CONFLICT (username) DO UPDATE SET
                password = EXCLUDED.password,
                name = EXCLUDED.name,
                dept = EXCLUDED.dept,
                role = EXCLUDED.role,
-               email = EXCLUDED.email,
+               email = COALESCE(EXCLUDED.email, users.email),
+               birth_date = COALESCE(EXCLUDED.birth_date, users.birth_date),
                start_date = EXCLUDED.start_date,
                annual_leave_quota = EXCLUDED.annual_leave_quota,
                work_schedule = EXCLUDED.work_schedule,
@@ -1521,8 +1540,8 @@ app.post('/api/users/bulk-upload', requireLogin, requireAdmin,
                org_level = EXCLUDED.org_level
              RETURNING id`,
             [usernameClean, hash, name, String(dept).trim(),
-             roleClean, String(email).trim(), parsedDate, annualDays, workSch,
-             positionClean, telExtClean, orgSite, orgLevel]
+             roleClean, emailClean, parsedDate, annualDays, workSch,
+             positionClean, telExtClean, orgSite, orgLevel, birthDate]
           );
 
           const userId    = upsertResult.rows[0].id;
