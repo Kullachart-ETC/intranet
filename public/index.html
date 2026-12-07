@@ -223,9 +223,12 @@ body:has(#page-board.active){background:#0f3460}
 .emp-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
 .emp-sub{font-size:11px;color:#999}
 .cal-box{background:#fff;border:1px solid #e5e5e0;border-radius:12px;padding:1rem}
-.cal-nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem}
-.cal-nav span{font-size:15px;font-weight:600}
-.cal-nav button{background:none;border:1px solid #ddd;border-radius:8px;width:30px;height:30px;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center}
+.cal-nav{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:1rem}
+.cal-nav span{font-size:17px;font-weight:700;min-width:150px;text-align:center}
+.cal-nav button{background:#0f2c6f;color:#fff;border:none;border-radius:9px;width:36px;height:36px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:filter .12s,transform .08s}
+.cal-nav button svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.cal-nav button:hover{filter:brightness(1.18)}
+.cal-nav button:active{transform:scale(.94)}
 .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
 .day-head{text-align:center;font-size:12px;color:#888;padding:4px;font-weight:600}
 .day-cell{min-height:70px;border:1px solid #eee;border-radius:6px;padding:4px;cursor:pointer}
@@ -466,9 +469,9 @@ tr:last-child td{border-bottom:none}
     <div class="sidebar"><h3>พนักงาน</h3><div id="emp-list"><div class="loading">โหลด...</div></div></div>
     <div class="cal-box">
       <div class="cal-nav">
-        <button onclick="changeMonth(-1)">‹</button>
+        <button onclick="changeMonth(-1)" aria-label="เดือนก่อนหน้า" title="เดือนก่อนหน้า"><svg viewBox="0 0 24 24"><polyline points="15 5 8 12 15 19"/></svg></button>
         <span id="month-label"></span>
-        <button onclick="changeMonth(1)">›</button>
+        <button onclick="changeMonth(1)" aria-label="เดือนถัดไป" title="เดือนถัดไป"><svg viewBox="0 0 24 24"><polyline points="9 5 16 12 9 19"/></svg></button>
       </div>
       <div class="cal-grid" id="cal-grid"></div>
     </div>
@@ -516,9 +519,9 @@ tr:last-child td{border-bottom:none}
   <div id="leave-teamcal" class="leave-tab" style="display:none">
     <div class="cal-box">
       <div class="cal-nav">
-        <button onclick="changeTeamCalMonth(-1)">‹</button>
+        <button onclick="changeTeamCalMonth(-1)" aria-label="เดือนก่อนหน้า" title="เดือนก่อนหน้า"><svg viewBox="0 0 24 24"><polyline points="15 5 8 12 15 19"/></svg></button>
         <span id="team-cal-label"></span>
-        <button onclick="changeTeamCalMonth(1)">›</button>
+        <button onclick="changeTeamCalMonth(1)" aria-label="เดือนถัดไป" title="เดือนถัดไป"><svg viewBox="0 0 24 24"><polyline points="9 5 16 12 9 19"/></svg></button>
       </div>
       <div class="cal-grid" id="team-cal-grid"></div>
     </div>

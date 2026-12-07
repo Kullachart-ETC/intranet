@@ -117,15 +117,18 @@ a.nav-home:hover{background:#1D9E75;color:#fff;transform:scale(1.08)}
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
-.month-title { font-size: 17px; font-weight: 700; flex: 1; }
+.month-title { font-size: 20px; font-weight: 700; min-width: 170px; text-align: center; }
 .nav-btn {
-  width: 30px; height: 30px;
-  border: 1px solid var(--border); background: var(--white);
-  border-radius: 7px; cursor: pointer;
+  width: 38px; height: 38px; padding: 0;
+  border: none; background: var(--primary); color: #fff;
+  border-radius: 10px; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
-  font-size: 15px; color: var(--muted); transition: all 0.12s;
+  box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  transition: filter 0.12s, transform 0.08s;
 }
-.nav-btn:hover { border-color: var(--primary); color: var(--primary); }
+.nav-btn svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.nav-btn:hover { filter: brightness(1.18); }
+.nav-btn:active { transform: scale(.94); }
 
 /* SELECTED ROOM BADGE */
 .room-badge-bar {
@@ -392,9 +395,9 @@ a.nav-home:hover{background:#1D9E75;color:#fff;transform:scale(1.08)}
   <!-- CALENDAR -->
   <div class="cal-area">
     <div class="month-nav">
-      <button class="nav-btn" onclick="changeMonth(-1)">‹</button>
+      <button class="nav-btn" onclick="changeMonth(-1)" aria-label="เดือนก่อนหน้า" title="เดือนก่อนหน้า"><svg viewBox="0 0 24 24"><polyline points="15 5 8 12 15 19"/></svg></button>
       <div class="month-title" id="monthTitle">—</div>
-      <button class="nav-btn" onclick="changeMonth(1)">›</button>
+      <button class="nav-btn" onclick="changeMonth(1)" aria-label="เดือนถัดไป" title="เดือนถัดไป"><svg viewBox="0 0 24 24"><polyline points="9 5 16 12 9 19"/></svg></button>
     </div>
     <div class="room-badge-bar" id="roomBadgeBar">
       <div class="room-badge-dot" id="badgeDot" style="background:#7C3AED"></div>
