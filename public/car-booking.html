@@ -533,6 +533,24 @@ a.nav-home:hover{background:#1D9E75;color:#fff;transform:scale(1.08)}
   </div>
 </div>
 
+<!-- AFTER-HOURS NOTICE (ทำรายการจองระหว่าง 17:00-07:00 ไม่มีผู้จัดหาคนขับ) -->
+<div class="overlay" id="afterHoursOverlay" style="z-index:300" onclick="overlayClick(event,'afterHoursOverlay')">
+  <div class="modal" style="max-width:420px">
+    <div class="mhead">
+      <h2>⚠️ ไม่สามารถจองรถได้ในขณะนี้</h2>
+      <button class="mclose" onclick="closeModal('afterHoursOverlay')">✕</button>
+    </div>
+    <div class="mbody" style="font-size:14px;line-height:1.8">
+      ไม่สามารถจองรถในช่วงเวลา <b>17:00 – 07:00 น.</b><br>
+      เนื่องจากไม่มีผู้จัดหาคนขับรถให้<br>
+      <b>กรุณาติดต่อฝ่าย HR&amp;GA</b> หรือจองใหม่ในเวลาทำการ
+    </div>
+    <div class="mfooter">
+      <button class="btn btn-primary" onclick="closeModal('afterHoursOverlay')">รับทราบ</button>
+    </div>
+  </div>
+</div>
+
 <script>
 // ===== CONFIG =====
 const CARS = [
@@ -883,6 +901,21 @@ function closeModal(id) {
 }
 function overlayClick(e,id) { if(e.target===document.getElementById(id)) closeModal(id); }
 
+// ===== AFTER-HOURS NOTICE =====
+// เวลาที่ "กดจอง" (ไม่ใช่เวลาที่ใช้รถ) อยู่ในช่วง 17:00–06:59 ตามเวลาไทย → ห้ามจอง ให้ติดต่อ HR&GA (admin ยกเว้น)
+// เซิร์ฟเวอร์ตรวจซ้ำอีกชั้น (server.js: blockCarAfterHours) ฝั่งนี้เช็กไว้เพื่อแจ้งเตือนทันที
+function isAfterHoursNow() {
+  if (me && me.role === 'admin') return false;
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Bangkok', hour:'2-digit', minute:'2-digit', hour12:false })
+    .formatToParts(new Date());
+  const h = parseInt(p.find(x => x.type==='hour').value, 10) % 24;
+  return h >= 17 || h < 7;
+}
+function showAfterHoursNotice() {
+  document.getElementById('afterHoursOverlay').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
 // ===== COLOR =====
 function pickColor(el, color) {
   selColor = color;
@@ -972,6 +1005,7 @@ async function saveEdit() {
   if (!start||!end) { toast('กรอกเวลาด้วยครับ','err'); return; }
   if (start>=end)   { toast('เวลาสิ้นสุดต้องมากกว่าเริ่มต้น','err'); return; }
   if (!name)        { toast('กรอกชื่อผู้จองด้วยครับ','err'); return; }
+  if (isAfterHoursNow()) { closeModal('editOverlay'); showAfterHoursNotice(); return; }
 
   const slot    = `${start}-${end}`;
   const purpose = `COLOR:${editColor}|${purp}`;
@@ -979,14 +1013,11 @@ async function saveEdit() {
   const btn = document.getElementById('btnSaveEdit');
   btn.disabled=true; btn.textContent='กำลังบันทึก...';
 
-  // ลบอันเก่า แล้วสร้างใหม่ (เพราะ API เดิมไม่มี PUT /bookings/:id)
-  const orig = bookings.find(b=>b.id==id);
   try {
-    await fetch(`/api/car-bookings/${id}`,{method:'DELETE'});
-    const r = await fetch('/api/car-bookings',{
-      method:'POST',
+    const r = await fetch(`/api/car-bookings/${id}`,{
+      method:'PUT',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ car_idx: orig.car_idx, date: orig.date, slot, name, purpose })
+      body: JSON.stringify({ slot, name, purpose })
     });
     if (r.ok) {
       toast('แก้ไขสำเร็จแล้วครับ','ok');
@@ -996,7 +1027,8 @@ async function saveEdit() {
       renderView();
     } else {
       const e = await r.json();
-      toast(e.error||'บันทึกไม่สำเร็จ','err');
+      if (e.code === 'after_hours') { closeModal('editOverlay'); showAfterHoursNotice(); }
+      else toast(e.error||'บันทึกไม่สำเร็จ','err');
       // คืนข้อมูลเดิม
       await loadBookings(); parseColors(); renderView();
     }
@@ -1015,6 +1047,7 @@ async function submitBooking() {
   if (!start||!end) { toast('กรอกเวลาด้วยครับ','err'); return; }
   if (start>=end)   { toast('เวลาสิ้นสุดต้องมากกว่าเริ่มต้น','err'); return; }
   if (!name)        { toast('กรอกชื่อผู้จองด้วยครับ','err'); return; }
+  if (isAfterHoursNow()) { closeModal('bookOverlay'); showAfterHoursNotice(); return; }
 
   const slot = `${start}-${end}`;
   // Client-side overlap check
@@ -1044,7 +1077,8 @@ async function submitBooking() {
       renderCalendar();
     } else {
       const e = await r.json();
-      toast(e.error||'จองไม่สำเร็จ','err');
+      if (e.code === 'after_hours') { closeModal('bookOverlay'); showAfterHoursNotice(); }
+      else toast(e.error||'จองไม่สำเร็จ','err');
     }
   } catch(e){ toast('เกิดข้อผิดพลาด','err'); }
 

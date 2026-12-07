@@ -875,7 +875,23 @@ app.get('/api/car-bookings', requireLogin, async (req, res) => {
   const r = await pool.query('SELECT * FROM car_bookings');
   res.json(r.rows);
 });
+// ห้ามทำรายการจองรถระหว่าง 17:00–06:59 (เวลาไทย) เพราะไม่มีผู้จัดหาคนขับรถให้ — นับจาก "เวลาที่กดจอง" ไม่ใช่เวลาที่ใช้รถ
+// admin ยกเว้น (ใช้จองแทนพนักงานที่ติดต่อ HR&GA ได้)
+const CAR_AFTER_HOURS_MSG = 'ไม่สามารถจองรถได้ในช่วงเวลา 17:00 – 07:00 น. เนื่องจากไม่มีผู้จัดหาคนขับรถให้ กรุณาติดต่อฝ่าย HR&GA';
+function isCarBookingAfterHours() {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+  const h = parseInt(parts.find(p => p.type === 'hour').value, 10) % 24;
+  return h >= 17 || h < 7;
+}
+function blockCarAfterHours(req, res) {
+  if (req.session.user.role !== 'admin' && isCarBookingAfterHours()) {
+    res.status(403).json({ error: CAR_AFTER_HOURS_MSG, code: 'after_hours' });
+    return true;
+  }
+  return false;
+}
 app.post('/api/car-bookings', requireLogin, async (req, res) => {
+  if (blockCarAfterHours(req, res)) return;
   const { car_idx, date, slot, name, purpose } = req.body;
 
   const [newStart, newEnd] = slot.split('-');
@@ -889,6 +905,23 @@ app.post('/api/car-bookings', requireLogin, async (req, res) => {
     'INSERT INTO car_bookings (car_idx,date,slot,name,purpose,user_id) VALUES ($1,$2,$3,$4,$5,$6)',
     [car_idx, date, slot, name, purpose, req.session.user.id]
   );
+  res.json({ ok: true });
+});
+// แก้ไขการจองแบบ update ในที่เดิม (เดิมหน้าเว็บลบแล้วสร้างใหม่ ซึ่งถ้าสร้างใหม่ไม่ผ่านการจองเดิมจะหาย)
+app.put('/api/car-bookings/:id', requireLogin, async (req, res) => {
+  if (blockCarAfterHours(req, res)) return;
+  const { slot, name, purpose } = req.body;
+  if (!slot || !/^\d{2}:\d{2}-\d{2}:\d{2}$/.test(slot)) return res.status(400).json({ error: 'รูปแบบเวลาไม่ถูกต้อง' });
+  const cur = await pool.query('SELECT car_idx, date FROM car_bookings WHERE id=$1', [req.params.id]);
+  if (!cur.rows.length) return res.status(404).json({ error: 'ไม่พบการจองนี้' });
+  const [newStart, newEnd] = slot.split('-');
+  const clash = await pool.query(
+    `SELECT id FROM car_bookings WHERE car_idx=$1 AND date=$2 AND id<>$5
+     AND SPLIT_PART(slot,'-',1) < $4 AND SPLIT_PART(slot,'-',2) > $3`,
+    [cur.rows[0].car_idx, cur.rows[0].date, newStart, newEnd, req.params.id]
+  );
+  if (clash.rows.length > 0) return res.status(409).json({ error: 'ช่วงเวลานี้ทับซ้อนกับการจองที่มีอยู่' });
+  await pool.query('UPDATE car_bookings SET slot=$1, name=$2, purpose=$3 WHERE id=$4', [slot, name, purpose, req.params.id]);
   res.json({ ok: true });
 });
 app.delete('/api/car-bookings/:id', requireLogin, async (req, res) => {
