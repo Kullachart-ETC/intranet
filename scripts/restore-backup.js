@@ -3,6 +3,7 @@
 // วิธีใช้ (ห้ามชี้ไปที่ฐานข้อมูลจริง):
 //   1. สร้าง Postgres ใหม่ที่ว่างเปล่า (เช่น เพิ่ม Postgres อีกตัวใน Railway หรือ DB บนเครื่องตัวเอง)
 //   2. รันแอปหนึ่งครั้งโดยชี้ DATABASE_URL ไปที่ DB ใหม่นั้น เพื่อให้ initDB() สร้างตารางให้ แล้วหยุดแอป
+//      (initDB ใส่ข้อมูลตั้งต้นไว้ด้วย สคริปต์นี้จะล้างทุกตารางในปลายทางก่อนกู้ให้เอง)
 //   3. TARGET_DATABASE_URL="postgres://..." node scripts/restore-backup.js path/to/backup.sql.gz --yes
 //   เพิ่ม --dry-run เพื่อดูว่าไฟล์ backup มีกี่ตาราง/กี่แถวโดยไม่ต่อฐานข้อมูล
 const fs = require('fs');
@@ -48,13 +49,22 @@ if (!flag('--yes')) fail(`จะกู้คืนลงฐานข้อมู
   try {
     const hasSchema = await client.query(`SELECT to_regclass('public.users') AS t`);
     if (!hasSchema.rows[0].t) fail('ปลายทางยังไม่มีตาราง — รันแอปหนึ่งครั้งชี้ DB นี้เพื่อสร้าง schema ก่อน (ดูขั้นตอนที่ 2 ด้านบนไฟล์)');
+    // initDB() ของแอปใส่ข้อมูลตั้งต้นไว้ (admin 1 คน, พนักงานตัวอย่าง, โพสต์ต้อนรับ) ซึ่งจะชน primary key กับข้อมูลใน backup
+    // จึงล้างทุกตารางในฐานข้อมูลปลายทางก่อนกู้ (ในธุรกรรมเดียวกัน) — อนุญาตเฉพาะ DB ที่มีผู้ใช้ไม่เกิน 1 คน (แค่ admin ตั้งต้น)
     const existing = await client.query('SELECT COUNT(*)::int AS n FROM users');
-    if (existing.rows[0].n > 0 && !flag('--force'))
-      fail(`ปลายทางมีผู้ใช้อยู่แล้ว ${existing.rows[0].n} คน (ไม่ใช่ DB ว่าง) — ถ้าตั้งใจจริงใส่ --force`);
+    if (existing.rows[0].n > 1 && !flag('--force'))
+      fail(`ปลายทางมีผู้ใช้อยู่แล้ว ${existing.rows[0].n} คน (ไม่ใช่ DB ว่าง) และสคริปต์จะล้างข้อมูลทั้งหมดก่อนกู้ — ถ้าตั้งใจจริงใส่ --force`);
+
+    const tablesR = await client.query(`SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'user_sessions'`);
+    const wipe = tablesR.rows.length
+      ? `TRUNCATE ${tablesR.rows.map(r => `"${r.tablename}"`).join(', ')} RESTART IDENTITY CASCADE;\n`
+      : '';
+    if (!/BEGIN;/.test(sql)) fail('ไฟล์ backup ไม่มี BEGIN; — รูปแบบไม่ตรงกับที่ระบบสร้าง');
+    const fullSql = sql.replace('BEGIN;', 'BEGIN;\n' + wipe);
 
     console.log(`กำลังกู้คืนลง ${host} ...`);
     const t0 = Date.now();
-    await client.query(sql); // ไฟล์ห่อด้วย BEGIN/COMMIT เอง ถ้าพลาดกลางทางจะ rollback ทั้งหมด
+    await client.query(fullSql); // ห่อด้วย BEGIN/COMMIT เอง ถ้าพลาดกลางทางจะ rollback ทั้งหมด (รวมการล้างตาราง)
     console.log(`กู้คืนเสร็จใน ${((Date.now() - t0) / 1000).toFixed(1)} วินาที — ตรวจจำนวนแถว:`);
 
     let bad = 0;
