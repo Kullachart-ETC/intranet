@@ -16,11 +16,47 @@ const zlib = require('zlib');
 types.setTypeParser(1114, str => str);
 
 const app = express();
+
+// Express 4 ไม่จับ error จาก async handler ให้ — ถ้า query พลาดจะกลายเป็น unhandled rejection (ทำให้โปรเซสล้มบน Node รุ่นใหม่)
+// ห่อ async handler ทุกตัวที่ลงทะเบียนผ่าน app.get/post/put/delete/patch ให้ส่ง error ต่อไปยัง error middleware ท้ายไฟล์
+['get', 'post', 'put', 'delete', 'patch'].forEach(method => {
+  const orig = app[method].bind(app);
+  app[method] = (...args) => {
+    if (method === 'get' && args.length === 1) return orig(...args); // app.get('setting')
+    return orig(...args.map(a =>
+      (typeof a === 'function' && a.constructor.name === 'AsyncFunction')
+        ? (req, res, next) => a(req, res, next).catch(next)
+        : a
+    ));
+  };
+});
+
+process.on('unhandledRejection', err => console.error('Unhandled rejection:', err));
+process.on('uncaughtException', err => {
+  console.error('Uncaught exception, exiting so the host restarts a clean process:', err);
+  setTimeout(() => process.exit(1), 200);
+});
+
+// ใช้กับตัวเช็คสถานะภายนอก (เช่น UptimeRobot) — วางก่อน session/auth เพื่อไม่ต้องล็อกอิน
+app.get('/health', async (req, res) => {
+  try {
+    await Promise.race([
+      pool.query('SELECT 1'),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('db timeout')), 3000))
+    ]);
+    res.json({ ok: true, db: true });
+  } catch (e) {
+    res.status(503).json({ ok: false, db: false });
+  }
+});
+
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   // Railway ต้องใช้ SSL; ถ้า Postgres อยู่เครื่องเดียวกับแอป (เช่น VPS) ตั้ง DATABASE_SSL=false
   ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false }
 });
+// connection ที่ว่างอยู่ถูกตัดโดย DB (เช่น DB รีสตาร์ท) จะ emit 'error' — ถ้าไม่มี listener โปรเซสจะ crash
+pool.on('error', err => console.error('Postgres pool error:', err.message));
 
 // เก็บ session ใน Postgres แทน MemoryStore เพื่อไม่ให้ทุกคนหลุดออกจากระบบทุกครั้งที่ deploy/รีสตาร์ท
 // (ตาราง user_sessions ไม่ถูกรวมในไฟล์ backup — ดู generateBackupSQL)
@@ -1419,7 +1455,7 @@ const upload = multer({
     if (file.mimetype.includes('spreadsheet') || file.originalname.endsWith('.xlsx'))
       cb(null, true);
     else
-      cb(new Error('รองรับเฉพาะไฟล์ .xlsx เท่านั้น'));
+      cb(Object.assign(new Error('รองรับเฉพาะไฟล์ .xlsx เท่านั้น'), { status: 400 }));
   }
 });
 
@@ -2851,6 +2887,14 @@ app.post('/api/admin/backup-now', requireLogin, requireAdmin, async (req, res) =
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+});
+
+// error middleware กลาง: คืน JSON แทนหน้า error ของ Express และไม่เปิดเผย stack/ข้อความภายในกับผู้ใช้
+app.use((err, req, res, next) => {
+  console.error('Route error:', req.method, req.originalUrl, err);
+  if (res.headersSent) return next(err);
+  const status = err.status || err.statusCode || (err.name === 'MulterError' ? 400 : 500);
+  res.status(status).json({ error: status < 500 ? err.message : 'เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่อีกครั้ง' });
 });
 
 const PORT = process.env.PORT || 3000;
