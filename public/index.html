@@ -158,6 +158,13 @@ body:has(#page-board.active){background:#0f3460}
   z-index:20;
 }
 .tile-wrap[data-tip]:hover::after{opacity:1;visibility:visible}
+.fuel-tile{background:linear-gradient(135deg,#F59E0B 0%,#DC2626 100%);align-items:center;justify-content:center}
+.fuel-tile i{font-size:72px;line-height:1;color:#fff;filter:drop-shadow(0 2px 4px rgba(0,0,0,.3))}
+.fuel-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.fuel-tab{border:1px solid #ccc;background:#fff;border-radius:999px;padding:4px 12px;font-size:13px;cursor:pointer;font-family:'Noto Sans Thai',sans-serif}
+.fuel-tab.active{background:#DC2626;border-color:#DC2626;color:#fff}
+.fuel-row{display:flex;justify-content:space-between;align-items:center;padding:9px 4px;border-bottom:1px solid #eee;font-size:15px}
+.fuel-row b{font-size:17px;white-space:nowrap}
 .quick-link-icon{position:relative;display:flex;align-items:flex-end;min-height:150px;border-radius:14px;overflow:hidden;color:#fff;text-decoration:none;font-size:17px;font-weight:700;padding:18px 20px;transition:transform .15s}
 .quick-link-icon:hover{transform:translateY(-4px)}
 .quick-link-icon i{position:absolute;right:14px;top:14px;font-size:56px;opacity:.35}
@@ -391,6 +398,7 @@ tr:last-child td{border-bottom:none}
           <div class="tile-wrap" data-tip="ปฏิทินกิจกรรม" data-i18n-tip="ql.calendar"><a href="/calendar.html" class="quick-link-photo no-label"  style="background-image:url('/calendar.jpg');background-size:cover;background-position:center"></a></div>
           <div class="tile-wrap" data-tip="Knowledge Base" data-i18n-tip="ql.kb"><a href="/knowledge-base.html" class="quick-link-photo no-label"  style="background-image:url('/knowledge.jpg');background-size:cover;background-position:center 30%"></a></div>
           <div class="tile-wrap" data-tip="MK Activity" data-i18n-tip="ql.csr"><a href="/csr.html" class="quick-link-photo no-label"  style="background-image:url('/mk.jpg');background-size:cover;background-position:center"></a></div>
+          <div class="tile-wrap" data-tip="ราคาน้ำมันวันนี้" data-i18n-tip="ql.fuel"><a href="#" onclick="openFuelPrices();return false" class="quick-link-photo no-label fuel-tile" aria-label="ราคาน้ำมันวันนี้"><i class="ti ti-gas-station"></i></a></div>
         </div>
       </div>
     </div>
@@ -756,6 +764,16 @@ tr:last-child td{border-bottom:none}
     <div class="modal-footer">
       <button class="btn" onclick="closeModal('edit-leave-modal')">ยกเลิก</button>
       <button class="btn btn-primary" onclick="submitEditLeave()">💾 บันทึก</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="fuel-modal">
+  <div class="modal">
+    <h3>⛽ ราคาน้ำมันวันนี้</h3>
+    <div id="fuel-body"><div class="loading">กำลังโหลด...</div></div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeModal('fuel-modal')">ปิด</button>
     </div>
   </div>
 </div>
@@ -1154,6 +1172,30 @@ function renderLrPage(){
   const fmtDT=dt=>{const d=new Date(dt);return `${d.toLocaleDateString('th-TH')} ${d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})}`;};
   const statusBadge=s=>s==='pending'?'<span class="status-pending">รออนุมัติ</span>':s==='approved'?'<span class="status-approved">อนุมัติแล้ว</span>':'<span class="status-rejected">ไม่อนุมัติ</span>';
   body.innerHTML=pageRows.map(l=>`<tr><td><code>${l.leave_no}</code></td><td style="font-size:12px">${fmtDT(l.created_at)}</td><td>${l.user_name||'-'}</td><td>${l.dept||'-'}</td><td>${LEAVE_NAMES[l.leave_type]||l.leave_type}</td><td style="font-size:12px">${fmtDT(l.start_datetime)} — ${fmtDT(l.end_datetime)}</td><td>${parseFloat(l.days||0).toFixed(2)}</td><td>${statusBadge(l.status)}</td><td>${l.approver_name||'-'}</td><td style="font-size:12px">${l.last_action_by?`${l.last_action_by}<br>${fmtDT(l.last_action_at)}`:'-'}</td><td style="display:flex;gap:4px"><button class="btn btn-sm" onclick="openLeaveTimeline(${l.id})">ประวัติ</button>${l.status==='pending'?`<button class="btn btn-sm btn-danger" onclick="adminDeleteLeave(${l.id||0})">ลบ</button>`:''}</td></tr>`).join('');
+}
+let fuelData=null,fuelBrand='ptt';
+function renderFuel(){
+  const box=$('fuel-body');
+  const st=fuelData.stations.find(s=>s.key===fuelBrand)||fuelData.stations[0];
+  fuelBrand=st.key;
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  box.innerHTML=
+    '<div class="fuel-tabs">'+fuelData.stations.map(s=>`<button class="fuel-tab${s.key===fuelBrand?' active':''}" onclick="fuelBrand='${s.key}';renderFuel()">${esc(s.label)}</button>`).join('')+'</div>'+
+    '<div style="font-size:13px;color:#666;margin-bottom:6px">ราคา ณ วันที่ '+esc(fuelData.date||'-')+' · บาท/ลิตร</div>'+
+    st.items.map(i=>`<div class="fuel-row"><span>${esc(i.name)}</span><b>${i.price.toFixed(2)}</b></div>`).join('')+
+    '<div style="font-size:12px;color:#888;margin-top:10px">ราคาขายปลีกในกรุงเทพฯและปริมณฑล · ข้อมูลจาก api.chnwt.dev'+(fuelData.stale?' · <span style="color:#e24b4a">ดึงข้อมูลล่าสุดไม่สำเร็จ แสดงข้อมูลเดิม</span>':'')+'</div>';
+}
+async function openFuelPrices(){
+  const box=$('fuel-body');
+  openModal('fuel-modal');
+  if(!fuelData)box.innerHTML='<div class="loading">กำลังโหลด...</div>';
+  try{
+    fuelData=await api('/fuel-prices');
+    renderFuel();
+  }catch(e){
+    if(fuelData)renderFuel();
+    else box.innerHTML=`<div class="loading" style="color:#e24b4a">โหลดไม่สำเร็จ: ${e.message}</div>`;
+  }
 }
 async function openLeaveTimeline(id){
   const box=$('leave-timeline-body');

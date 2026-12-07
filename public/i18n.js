@@ -66,7 +66,8 @@ const I18N_DICT = {
   'ql.regulations': {th:'ระเบียบบริษัท',    en:'Regulations'},
   'ql.calendar':    {th:'ปฏิทินกิจกรรม',    en:'Calendar'},
   'ql.kb':          {th:'Knowledge Base',  en:'Knowledge Base'},
-  'ql.csr':         {th:'MK Activity',     en:'MK Activity'}
+  'ql.csr':         {th:'MK Activity',     en:'MK Activity'},
+  'ql.fuel':        {th:'ราคาน้ำมันวันนี้',   en:'Fuel Prices Today'}
 };
 
 function applyI18N(){

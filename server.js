@@ -870,6 +870,45 @@ app.delete('/api/bookings/:id', requireLogin, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ======== API FUEL PRICES (ราคาน้ำมันรายวัน) ========
+// ดึงจาก API สาธารณะ api.chnwt.dev (รวมราคาหน้าปั๊ม กทม.และปริมณฑล ของหลายแบรนด์) เก็บแคช 30 นาที
+// ถ้าดึงใหม่ไม่ได้จะใช้ข้อมูลเดิมที่มีอยู่ (stale:true) — ไม่ส่งข้อมูลผู้ใช้ออกไปกับคำขอนี้
+const FUEL_API_URL = 'https://api.chnwt.dev/thai-oil-api/latest';
+const FUEL_TTL_MS = 30 * 60 * 1000;
+const FUEL_BRAND_LABELS = {
+  ptt: 'ปตท. (PTT)', bcp: 'บางจาก', shell: 'เชลล์', caltex: 'คาลเท็กซ์',
+  irpc: 'IRPC', pt: 'PT', pure: 'เพียว', susco: 'ซัสโก้', susco_dealers: 'ซัสโก้ (ดีลเลอร์)'
+};
+let fuelCache = { data: null, ts: 0 };
+async function loadFuelPrices() {
+  const r = await fetch(FUEL_API_URL, { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'intranet-fuel-widget' } });
+  if (!r.ok) throw new Error('fuel api http ' + r.status);
+  const j = await r.json();
+  const resp = j && j.response;
+  if (!resp || !resp.stations) throw new Error('fuel api: unexpected format');
+  const stations = [];
+  for (const [key, st] of Object.entries(resp.stations)) {
+    if (key === 'susco_dealers') continue; // ซ้ำกับซัสโก้
+    const items = Object.values(st || {})
+      .filter(i => i && i.name && i.price !== '' && !isNaN(parseFloat(i.price)))
+      .map(i => ({ name: i.name, price: parseFloat(i.price) }));
+    if (items.length >= 3) stations.push({ key, label: FUEL_BRAND_LABELS[key] || key, items }); // ซ่อนแบรนด์ที่ข้อมูลไม่ครบ
+  }
+  if (!stations.length) throw new Error('fuel api: no stations');
+  return { date: resp.date || null, note: resp.note || null, stations, fetched_at: new Date().toISOString() };
+}
+app.get('/api/fuel-prices', requireLogin, async (req, res) => {
+  if (fuelCache.data && Date.now() - fuelCache.ts < FUEL_TTL_MS) return res.json(fuelCache.data);
+  try {
+    fuelCache = { data: await loadFuelPrices(), ts: Date.now() };
+    res.json(fuelCache.data);
+  } catch (e) {
+    console.error('Fuel price fetch error:', e.message);
+    if (fuelCache.data) return res.json({ ...fuelCache.data, stale: true });
+    res.status(502).json({ error: 'ดึงราคาน้ำมันไม่สำเร็จ กรุณาลองใหม่ภายหลัง' });
+  }
+});
+
 // ======== API CAR BOOKINGS ========
 app.get('/api/car-bookings', requireLogin, async (req, res) => {
   const r = await pool.query('SELECT * FROM car_bookings');
