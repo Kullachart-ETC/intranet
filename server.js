@@ -243,6 +243,14 @@ async function initDB() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS attendance_tracking BOOLEAN DEFAULT false;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS can_view_leave_report BOOLEAN DEFAULT false;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_date DATE;
+    CREATE TABLE IF NOT EXISTS backup_log (
+      id SERIAL PRIMARY KEY,
+      run_at TIMESTAMP DEFAULT (NOW() AT TIME ZONE 'Asia/Bangkok'),
+      trigger TEXT,
+      ok BOOLEAN,
+      size_kb INTEGER,
+      error TEXT
+    );
     CREATE TABLE IF NOT EXISTS attendance_logs (
       id SERIAL PRIMARY KEY,
       user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
@@ -2924,7 +2932,7 @@ app.get('/api/attendance/report', requireLogin, async (req, res) => {
   res.json(result);
 });
 
-// ======== DATABASE BACKUP (emailed daily, since Railway Postgres has no automatic backup on its own) ========
+// ======== DATABASE BACKUP (admin ดาวน์โหลดเอง — Railway Postgres ไม่มี backup อัตโนมัติในตัว) ========
 function sqlLiteral(v) {
   if (v === null || v === undefined) return 'NULL';
   if (Buffer.isBuffer(v)) return `'\\x${v.toString('hex')}'`;
@@ -2971,39 +2979,34 @@ async function generateBackupSQL() {
   sql += `\nCOMMIT;\nSET session_replication_role = DEFAULT;\n`;
   return sql;
 }
-async function sendBackupEmail() {
-  if (!process.env.SMTP_USER) { console.log('Backup skipped: SMTP_USER not configured'); return; }
-  const sql = await generateBackupSQL();
-  const gz = zlib.gzipSync(Buffer.from(sql, 'utf8'));
-  const dateStr = new Date().toISOString().slice(0, 10);
-  await transporter.sendMail({
-    from: process.env.SMTP_USER,
-    to: process.env.BACKUP_EMAIL_TO || process.env.SMTP_USER,
-    subject: `[Backup] EARTH Intranet database -- ${dateStr}`,
-    text: `แนบไฟล์สำรองข้อมูลฐานข้อมูลระบบ Intranet ประจำวันที่ ${dateStr}\n\nไฟล์เป็น .sql.gz -- แตกไฟล์แล้วรันผ่าน psql เพื่อกู้คืนข้อมูล (ดูคำอธิบายในตัวไฟล์)`,
-    attachments: [{ filename: `intranet-backup-${dateStr}.sql.gz`, content: gz }],
-  });
-  console.log('Backup email sent:', dateStr, `(${(gz.length / 1024).toFixed(1)} KB)`);
-}
-function scheduleBackup() {
-  const now = new Date();
-  const next = new Date(now);
-  next.setHours(2, 0, 0, 0);
-  if (next <= now) next.setDate(next.getDate() + 1);
-  setTimeout(function run() {
-    sendBackupEmail().catch(e => console.error('Backup failed:', e.message));
-    setInterval(() => sendBackupEmail().catch(e => console.error('Backup failed:', e.message)), 24 * 60 * 60 * 1000);
-  }, next - now);
-  console.log('Next DB backup scheduled at', next.toISOString());
-}
-scheduleBackup();
-app.post('/api/admin/backup-now', requireLogin, requireAdmin, async (req, res) => {
+// การสำรองข้อมูลทำด้วยมือ: admin กดปุ่ม "ดาวน์โหลดไฟล์สำรอง" ในหน้าจัดการข้อมูลระบบ แล้วเก็บไฟล์ไว้เอง (ไม่มีการส่งอีเมลอัตโนมัติ)
+// การดาวน์โหลดแต่ละครั้งบันทึกลง backup_log เพื่อแสดง "สำรองล่าสุดเมื่อไร" และเตือนเมื่อนานเกิน 7 วัน
+async function logBackup(trigger, ok, sizeBytes, error) {
   try {
-    await sendBackupEmail();
-    res.json({ ok: true, message: 'ส่งอีเมลสำรองข้อมูลแล้ว' });
+    await pool.query('INSERT INTO backup_log (trigger, ok, size_kb, error) VALUES ($1,$2,$3,$4)',
+      [trigger, ok, sizeBytes == null ? null : Math.round(sizeBytes / 1024), error ? String(error).slice(0, 500) : null]);
+  } catch (e) { console.error('backup_log write failed:', e.message); }
+}
+app.get('/api/admin/backup-download', requireLogin, requireAdmin, async (req, res) => {
+  try {
+    const gz = zlib.gzipSync(Buffer.from(await generateBackupSQL(), 'utf8'));
+    await logBackup('download', true, gz.length, null);
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    res.setHeader('Content-Type', 'application/gzip');
+    res.setHeader('Content-Disposition', `attachment; filename="intranet-backup-${stamp}.sql.gz"`);
+    res.send(gz);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    await logBackup('download', false, null, e.message);
+    console.error('Backup download failed:', e.message);
+    res.status(500).json({ error: 'สร้างไฟล์สำรองไม่สำเร็จ: ' + e.message });
   }
+});
+app.get('/api/admin/backup-status', requireLogin, requireAdmin, async (req, res) => {
+  const r = await pool.query(`SELECT to_char(run_at,'YYYY-MM-DD HH24:MI') AS t, size_kb,
+    EXTRACT(EPOCH FROM ((NOW() AT TIME ZONE 'Asia/Bangkok') - run_at))/86400 AS age_days
+    FROM backup_log WHERE ok ORDER BY id DESC LIMIT 1`);
+  const row = r.rows[0];
+  res.json(row ? { last_ok: row.t, size_kb: row.size_kb, age_days: Number(row.age_days) } : { last_ok: null, size_kb: null, age_days: null });
 });
 
 // error middleware กลาง: คืน JSON แทนหน้า error ของ Express และไม่เปิดเผย stack/ข้อความภายในกับผู้ใช้
