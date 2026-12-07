@@ -970,7 +970,7 @@ app.get('/api/car-bookings', requireLogin, async (req, res) => {
 });
 // ห้ามทำรายการจองรถระหว่าง 17:00–06:59 (เวลาไทย) เพราะไม่มีผู้จัดหาคนขับรถให้ — นับจาก "เวลาที่กดจอง" ไม่ใช่เวลาที่ใช้รถ
 // admin ยกเว้น (ใช้จองแทนพนักงานที่ติดต่อ HR&GA ได้)
-const CAR_AFTER_HOURS_MSG = 'ไม่สามารถจองรถได้ในช่วงเวลา 17:00 – 07:00 น. เนื่องจากไม่มีผู้จัดหาคนขับรถให้ กรุณาติดต่อฝ่าย HR&GA';
+const CAR_AFTER_HOURS_MSG = 'ไม่สามารถจองรถได้ในช่วงเวลา 17:00 – 07:00 น. กรุณาติดต่อฝ่าย HR&GA';
 function isCarBookingAfterHours() {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
   const h = parseInt(parts.find(p => p.type === 'hour').value, 10) % 24;
