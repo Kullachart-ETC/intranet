@@ -347,7 +347,21 @@ a.nav-home:hover{background:#1D9E75;color:#fff;transform:scale(1.08)}
       <button class="room-btn active" id="rb0" onclick="selectCar(0)">
         <div class="room-dot" style="background:#7C3AED"></div>
         <div class="room-info">
-          <div class="room-name">สีลม</div>
+          <div class="room-name">สีลม - คันที่ 1</div>
+          <div class="room-cap">รถบริษัท</div>
+        </div>
+      </button>
+      <button class="room-btn" id="rb3" onclick="selectCar(3)">
+        <div class="room-dot" style="background:#D97706"></div>
+        <div class="room-info">
+          <div class="room-name">สีลม - คันที่ 2</div>
+          <div class="room-cap">รถบริษัท</div>
+        </div>
+      </button>
+      <button class="room-btn" id="rb4" onclick="selectCar(4)">
+        <div class="room-dot" style="background:#DB2777"></div>
+        <div class="room-info">
+          <div class="room-name">สีลม - คันที่ 3</div>
           <div class="room-cap">รถบริษัท</div>
         </div>
       </button>
@@ -384,7 +398,7 @@ a.nav-home:hover{background:#1D9E75;color:#fff;transform:scale(1.08)}
     </div>
     <div class="room-badge-bar" id="roomBadgeBar">
       <div class="room-badge-dot" id="badgeDot" style="background:#7C3AED"></div>
-      <span id="badgeText">สีลม (รถบริษัท) — คลิกวันที่เพื่อจอง</span>
+      <span id="badgeText">สีลม - คันที่ 1 (รถบริษัท) — คลิกวันที่เพื่อจอง</span>
     </div>
     <div class="cal-scroll">
       <div class="cal-wrap">
@@ -522,9 +536,12 @@ a.nav-home:hover{background:#1D9E75;color:#fff;transform:scale(1.08)}
 <script>
 // ===== CONFIG =====
 const CARS = [
-  { name:'สีลม', note:'รถบริษัท', color:'#7C3AED', site:'office' },
+  { name:'สีลม - คันที่ 1', note:'รถบริษัท', color:'#7C3AED', site:'office' },
   { name:'โรงงาน 2 - คันที่ 1', note:'รถยนต์ 7 ที่นั่ง', color:'#1D5FA5', site:'factory' },
   { name:'โรงงาน 2 - คันที่ 2', note:'รถยนต์ 7 ที่นั่ง', color:'#1D9E75', site:'factory' },
+  // เพิ่มต่อท้ายเท่านั้น (car_idx ในฐานข้อมูลอ้างอิงตามลำดับในอาร์เรย์นี้ ห้ามแทรกหรือสลับ)
+  { name:'สีลม - คันที่ 2', note:'รถบริษัท', color:'#D97706', site:'office' },
+  { name:'สีลม - คันที่ 3', note:'รถบริษัท', color:'#DB2777', site:'office' },
 ];
 const SITE_LABELS = { office:'สำนักงาน', factory:'โรงงาน' };
 
@@ -551,7 +568,7 @@ async function logout(){ await fetch('/api/logout',{method:'POST'}); window.loca
 function selectCar(idx) {
   const rm = CARS[idx];
   selCar = idx;
-  document.querySelectorAll('.room-btn').forEach((b,i) => b.classList.toggle('active', i===idx));
+  document.querySelectorAll('.room-btn').forEach(b => b.classList.toggle('active', b.id === 'rb'+idx));
   document.getElementById('badgeDot').style.background = rm.color;
   document.getElementById('badgeText').textContent = `${rm.name} (${rm.note}) — คลิกวันที่เพื่อจอง`;
   renderView();
