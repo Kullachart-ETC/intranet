@@ -18,12 +18,65 @@ types.setTypeParser(1114, str => str);
 const app = express();
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false }
+  // Railway ต้องใช้ SSL; ถ้า Postgres อยู่เครื่องเดียวกับแอป (เช่น VPS) ตั้ง DATABASE_SSL=false
+  ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false }
 });
+
+// เก็บ session ใน Postgres แทน MemoryStore เพื่อไม่ให้ทุกคนหลุดออกจากระบบทุกครั้งที่ deploy/รีสตาร์ท
+// (ตาราง user_sessions ไม่ถูกรวมในไฟล์ backup — ดู generateBackupSQL)
+class PgSessionStore extends session.Store {
+  constructor(db) {
+    super();
+    this.db = db;
+    this.ready = db.query(`
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        sid TEXT PRIMARY KEY,
+        sess JSONB NOT NULL,
+        expire TIMESTAMPTZ NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS user_sessions_expire_idx ON user_sessions (expire);
+    `);
+    this.ready.catch(e => console.error('user_sessions init failed:', e.message));
+    setInterval(() => {
+      db.query('DELETE FROM user_sessions WHERE expire < NOW()').catch(() => {});
+    }, 60 * 60 * 1000).unref();
+  }
+  async _run(cb, fn) {
+    try { await this.ready; cb(null, await fn()); } catch (e) { cb(e); }
+  }
+  get(sid, cb) {
+    this._run(cb, async () => {
+      const r = await this.db.query('SELECT sess FROM user_sessions WHERE sid=$1 AND expire > NOW()', [sid]);
+      return r.rows[0] ? r.rows[0].sess : null;
+    });
+  }
+  set(sid, sess, cb) {
+    const expire = sess.cookie && sess.cookie.expires ? new Date(sess.cookie.expires) : new Date(Date.now() + 8 * 60 * 60 * 1000);
+    this._run(cb || (() => {}), async () => {
+      await this.db.query(
+        `INSERT INTO user_sessions (sid, sess, expire) VALUES ($1,$2,$3)
+         ON CONFLICT (sid) DO UPDATE SET sess = EXCLUDED.sess, expire = EXCLUDED.expire`,
+        [sid, JSON.stringify(sess), expire]
+      );
+    });
+  }
+  touch(sid, sess, cb) {
+    const expire = sess.cookie && sess.cookie.expires ? new Date(sess.cookie.expires) : new Date(Date.now() + 8 * 60 * 60 * 1000);
+    this._run(cb || (() => {}), async () => {
+      await this.db.query('UPDATE user_sessions SET expire=$2 WHERE sid=$1', [sid, expire]);
+    });
+  }
+  destroy(sid, cb) {
+    this._run(cb || (() => {}), async () => {
+      await this.db.query('DELETE FROM user_sessions WHERE sid=$1', [sid]);
+    });
+  }
+}
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(session({
+  store: new PgSessionStore(pool),
   secret: process.env.SESSION_SECRET || 'intranet-secret-key-2568',
   resave: false,
   saveUninitialized: false,
@@ -2732,7 +2785,8 @@ function sqlLiteral(v) {
 // วิธีกู้คืน: deploy แอปไปยัง DB ว่างใหม่ (initDB() จะสร้างตารางให้) แล้วรันไฟล์นี้ผ่าน psql
 async function generateBackupSQL() {
   const tablesR = await pool.query(`SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename`);
-  const tables = tablesR.rows.map(r => r.tablename);
+  // user_sessions เป็นข้อมูลชั่วคราว (session ที่ล็อกอินอยู่) ไม่ควรอยู่ในไฟล์ backup ที่ส่งทางอีเมล
+  const tables = tablesR.rows.map(r => r.tablename).filter(t => t !== 'user_sessions');
 
   let sql = `-- EARTH Intranet backup -- ${new Date().toISOString()}\n`;
   sql += `-- Restore: deploy the app against an empty DB first (initDB() creates the schema), then run this file via psql.\n`;
