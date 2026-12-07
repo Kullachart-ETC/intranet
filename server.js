@@ -331,7 +331,8 @@ async function initDB() {
   }
   console.log('Database initialized');
 }
-initDB().catch(console.error);
+// ตารางกลุ่มอื่น (webboard/calendar/KB/CSR) อ้างอิง users จึงต้องรอ initDB เสร็จก่อน (ไม่งั้น DB ว่างครั้งแรกจะ error)
+const dbReady = initDB().catch(console.error);
 
 // ======== LEAVE HELPERS ========
 
@@ -1900,7 +1901,7 @@ async function initWebboard() {
     created_at TIMESTAMP DEFAULT NOW()
   )`);
 }
-initWebboard().catch(console.error);
+dbReady.then(() => initWebboard()).catch(console.error);
 
 app.get('/api/webboard', requireLogin, async (req, res) => {
   const r = await pool.query(
@@ -1954,7 +1955,7 @@ async function initCalendar() {
     created_at TIMESTAMP DEFAULT NOW()
   )`);
 }
-initCalendar().catch(console.error);
+dbReady.then(() => initCalendar()).catch(console.error);
 
 app.get('/api/calendar-events', requireLogin, async (req, res) => {
   const { month } = req.query; // 'YYYY-MM'
@@ -1994,7 +1995,7 @@ async function initKB() {
     created_at TIMESTAMP DEFAULT NOW()
   )`);
 }
-initKB().catch(console.error);
+dbReady.then(() => initKB()).catch(console.error);
 
 app.get('/api/kb/categories', requireLogin, async (req, res) => {
   const r = await pool.query('SELECT * FROM kb_categories ORDER BY name');
@@ -2052,7 +2053,7 @@ async function initCSR() {
     created_at TIMESTAMP DEFAULT NOW()
   )`);
 }
-initCSR().catch(console.error);
+dbReady.then(() => initCSR()).catch(console.error);
 
 app.get('/api/csr/activities', requireLogin, async (req, res) => {
   const r = await pool.query(`
