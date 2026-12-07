@@ -909,6 +909,51 @@ app.get('/api/fuel-prices', requireLogin, async (req, res) => {
   }
 });
 
+// ======== API GOLD / FX (การ์ดราคาทอง และอัตราแลกเปลี่ยน บนหน้าหลัก) ========
+// แคชต่อแหล่ง 30 นาที ถ้าดึงใหม่ไม่ได้ใช้ข้อมูลเดิม (stale:true) ไม่ส่งข้อมูลผู้ใช้ออกไป
+function cachedMarketEndpoint(loader) {
+  let cache = { data: null, ts: 0 };
+  return async (req, res) => {
+    if (cache.data && Date.now() - cache.ts < FUEL_TTL_MS) return res.json(cache.data);
+    try {
+      cache = { data: await loader(), ts: Date.now() };
+      res.json(cache.data);
+    } catch (e) {
+      console.error('Market data fetch error:', e.message);
+      if (cache.data) return res.json({ ...cache.data, stale: true });
+      res.status(502).json({ error: 'ดึงข้อมูลไม่สำเร็จ กรุณาลองใหม่ภายหลัง' });
+    }
+  };
+}
+async function fetchJson(url) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'intranet-market-widget' } });
+  if (!r.ok) throw new Error('http ' + r.status + ' ' + url);
+  return r.json();
+}
+app.get('/api/gold-price', requireLogin, cachedMarketEndpoint(async () => {
+  const j = await fetchJson('https://api.chnwt.dev/thai-gold-api/latest');
+  const p = j && j.response && j.response.price;
+  if (!p || !p.gold_bar || !p.gold) throw new Error('gold api: unexpected format');
+  return {
+    updated: [j.response.update_date, j.response.update_time].filter(Boolean).join(' '),
+    items: [
+      { name: 'ทองคำแท่ง', buy: p.gold_bar.buy, sell: p.gold_bar.sell },
+      { name: 'ทองรูปพรรณ', buy: p.gold.buy, sell: p.gold.sell }
+    ]
+  };
+}));
+const FX_CURRENCIES = [
+  ['USD', 'สหรัฐอเมริกา'], ['EUR', 'ยูโร'], ['GBP', 'อังกฤษ'], ['JPY', 'ญี่ปุ่น'], ['CNY', 'จีน'],
+  ['SGD', 'สิงคโปร์'], ['MYR', 'มาเลเซีย'], ['HKD', 'ฮ่องกง'], ['AUD', 'ออสเตรเลีย'], ['KRW', 'เกาหลีใต้'], ['TWD', 'ไต้หวัน']
+];
+app.get('/api/fx-rates', requireLogin, cachedMarketEndpoint(async () => {
+  const j = await fetchJson('https://open.er-api.com/v6/latest/THB');
+  if (!j || j.result !== 'success' || !j.rates) throw new Error('fx api: unexpected format');
+  const items = FX_CURRENCIES.filter(([c]) => j.rates[c] > 0).map(([code, name]) => ({ code, name, thb: 1 / j.rates[code] }));
+  if (!items.length) throw new Error('fx api: no rates');
+  return { updated: j.time_last_update_utc || null, items };
+}));
+
 // ======== API CAR BOOKINGS ========
 app.get('/api/car-bookings', requireLogin, async (req, res) => {
   const r = await pool.query('SELECT * FROM car_bookings');
