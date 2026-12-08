@@ -237,6 +237,12 @@ body:has(#page-board.active){background:#0f3460}
 .day-cell.today{border-color:#1A5FA8}
 .day-num{font-size:11px;color:#999;margin-bottom:2px}
 .day-cell.today .day-num{background:#1A5FA8;color:#fff;border-radius:50%;width:18px;height:18px;display:flex;align-items:center;justify-content:center}
+.day-cell.holiday{background:#ececec}
+.hol-tag{font-size:10px;color:#666;font-weight:600;margin-bottom:2px}
+.mt-chip{display:flex;align-items:center;gap:3px;font-size:10px;font-weight:600;padding:1px 4px;border:1px solid;border-radius:4px;margin-bottom:1px;background:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mt-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:11px;color:#555}
+.mt-legend span{display:inline-flex;align-items:center;gap:4px}
+.mt-legend .hol-sw{width:12px;height:12px;background:#ececec;border:1px solid #ccc;border-radius:2px}
 .ev-chip{font-size:10px;padding:2px 5px;border-radius:4px;margin-bottom:1px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#fff;cursor:pointer}
 /* Rooms */
 .date-row{display:flex;align-items:center;gap:8px}
@@ -474,6 +480,7 @@ tr:last-child td{border-bottom:none}
         <button onclick="changeMonth(1)" aria-label="เดือนถัดไป" title="เดือนถัดไป"><svg viewBox="0 0 24 24"><polyline points="9 5 16 12 9 19"/></svg></button>
       </div>
       <div class="cal-grid" id="cal-grid"></div>
+      <div class="mt-legend" id="mt-legend"></div>
     </div>
   </div>
 </div>
@@ -849,6 +856,7 @@ tr:last-child td{border-bottom:none}
   </div>
 </div>
 
+<script src="/company-calendar.js"></script>
 <script>
 // ปิดฟีเจอร์เช็คอิน-เอาท์ไว้ก่อน (กำลังหาวิธียืนยันตัวตนที่ดีกว่านี้) — โค้ด/schema/API ทั้งหมดยังอยู่ครบ
 // แค่ซ่อน UI ทุกจุดไว้ เปิดกลับมาได้ทันทีโดยเปลี่ยนค่านี้เป็น true
@@ -956,12 +964,17 @@ function renderCal(){
     const ds=`${state.calYear}-${String(state.calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
     const isToday=today.getFullYear()===state.calYear&&today.getMonth()===state.calMonth&&today.getDate()===d;
     const evs=state.events.filter(e=>e.date===ds&&(state.selectedEmp===null||e.emp_idx===state.selectedEmp));
-    html+=`<div class="day-cell${isToday?' today':''}" onclick="pickDate('${ds}')"><div class="day-num">${d}</div>${evs.map(e=>{const emp=state.employees[e.emp_idx]||{};const color=state.selectedEmp===null?(emp.color||'#888'):(EV_COLOR[e.type]||'#888');const timeStr=e.time_start?e.time_start.substring(0,5):'';
+    const isHol=typeof HOLIDAY_SET!=='undefined'&&HOLIDAY_SET.has(ds);
+    const mts=(typeof MEETINGS_BY_DATE!=='undefined'&&MEETINGS_BY_DATE[ds])||[];
+    const extra=(isHol?'<div class="hol-tag">วันหยุดบริษัท</div>':'')+mts.map(k=>{const t=MEETING_TYPES[k];return`<div class="mt-chip" style="border-color:${t.color};color:${t.color}" title="${t.label}">${meetingShapeSvg(k,11)}${t.short}</div>`;}).join('');
+    html+=`<div class="day-cell${isToday?' today':''}${isHol?' holiday':''}" onclick="pickDate('${ds}')"><div class="day-num">${d}</div>${extra}${evs.map(e=>{const emp=state.employees[e.emp_idx]||{};const color=state.selectedEmp===null?(emp.color||'#888'):(EV_COLOR[e.type]||'#888');const timeStr=e.time_start?e.time_start.substring(0,5):'';
       const evTitle=e.title||EV_LABEL[e.type]||e.type;
       const label=state.selectedEmp===null?(emp.name||'').split(' ')[0]:(timeStr?timeStr+' '+evTitle:evTitle);
       return`<div class="ev-chip" style="background:${color}" title="${timeStr?timeStr+' - '+(e.time_end||'').substring(0,5)+' '+evTitle:evTitle}" onclick="event.stopPropagation();viewEvent(${e.id})">${label}</div>`;}).join('')}</div>`;
   }
   $('cal-grid').innerHTML=html;
+  const lg=$('mt-legend');
+  if(lg&&!lg.dataset.done&&typeof MEETING_TYPES!=='undefined'){lg.innerHTML=Object.keys(MEETING_TYPES).map(k=>`<span>${meetingShapeSvg(k,13)}${MEETING_TYPES[k].label}</span>`).join('')+'<span><i class="hol-sw"></i>วันหยุดบริษัท</span>';lg.dataset.done='1';}
 }
 function changeMonth(d){state.calMonth+=d;if(state.calMonth<0){state.calMonth=11;state.calYear--;}if(state.calMonth>11){state.calMonth=0;state.calYear++;}renderCal();}
 function pickDate(ds){$('ev-date').value=ds;$('ev-time-start').value='09:00';$('ev-time-end').value='10:00';if(state.selectedEmp!==null)$('ev-emp').value=state.selectedEmp;openModal('ev-modal');}
