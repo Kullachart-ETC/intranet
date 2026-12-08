@@ -681,11 +681,11 @@ tr:last-child td{border-bottom:none}
 
 <div class="overlay" id="ev-export-modal">
   <div class="modal" style="width:420px">
-    <h3>Export กิจกรรมของฉันเป็น PDF</h3>
-    <div style="font-size:12px;color:#777;margin-bottom:10px">เฉพาะกิจกรรมที่คุณเป็นผู้บันทึก ในช่วงวันที่ที่เลือก</div>
+    <h3>Export ปฏิทินรายเดือนเป็น PDF</h3>
+    <div style="font-size:12px;color:#777;margin-bottom:10px">เดือนละ 1 หน้า (A4 แนวนอน) แสดงเฉพาะกิจกรรมที่คุณเป็นผู้บันทึก และวันหยุดบริษัท</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-      <div class="form-row"><label>ตั้งแต่วันที่</label><input id="exp-from" type="date"></div>
-      <div class="form-row"><label>ถึงวันที่</label><input id="exp-to" type="date"></div>
+      <div class="form-row"><label>ตั้งแต่เดือน</label><input id="exp-from" type="month"></div>
+      <div class="form-row"><label>ถึงเดือน</label><input id="exp-to" type="month"></div>
     </div>
     <div id="exp-count" style="font-size:13px;color:#555;margin-top:4px"></div>
     <div class="modal-footer">
@@ -996,58 +996,93 @@ function renderCal(){
   if(lg&&!lg.dataset.done&&typeof MEETING_TYPES!=='undefined'){lg.innerHTML=Object.keys(MEETING_TYPES).map(k=>`<span>${meetingShapeSvg(k,13)}${MEETING_TYPES[k].label}</span>`).join('')+'<span><i class="hol-sw"></i>วันหยุดบริษัท</span>';lg.dataset.done='1';}
 }
 function changeMonth(d){state.calMonth+=d;if(state.calMonth<0){state.calMonth=11;state.calYear--;}if(state.calMonth>11){state.calMonth=0;state.calYear++;}renderCal();}
-// ===== Export กิจกรรมที่ตัวเองบันทึก เป็น PDF (ผ่านหน้าพิมพ์ของเบราว์เซอร์ → Save as PDF) =====
+// ===== Export ปฏิทินรายเดือน (เฉพาะกิจกรรมที่ตัวเองบันทึก + วันหยุดบริษัท) เป็น PDF ผ่านหน้าพิมพ์ของเบราว์เซอร์ → Save as PDF =====
+const EXP_MONTHS_EN=['JANUARY','FEBRUARY','MARCH','APRIL','MAY','JUNE','JULY','AUGUST','SEPTEMBER','OCTOBER','NOVEMBER','DECEMBER'];
+const EXP_DAYS_EN=['SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY'];
+const EXP_LEAVE_TYPES={leave:1,sick:1};
 function myEventsInRange(from,to){
   const myId=state.me&&parseInt(state.me.id);
   return state.events.filter(e=>parseInt(e.user_id)===myId&&e.date>=from&&e.date<=to)
     .sort((a,b)=>(a.date+(a.time_start||'')).localeCompare(b.date+(b.time_start||'')));
 }
+function expMonthRange(){
+  const a=$('exp-from').value,b=$('exp-to').value;
+  if(!/^\d{4}-\d{2}$/.test(a)||!/^\d{4}-\d{2}$/.test(b)||a>b)return null;
+  const months=[];let [y,m]=a.split('-').map(Number);const [y2,m2]=b.split('-').map(Number);
+  while(y<y2||(y===y2&&m<=m2)){months.push([y,m]);if(++m>12){m=1;y++;}}
+  if(months.length>12)return null;
+  return {from:a+'-01',to:b+'-'+String(new Date(y2,m2,0).getDate()).padStart(2,'0'),months};
+}
 function updateExportCount(){
-  const from=$('exp-from').value,to=$('exp-to').value;
-  $('exp-count').textContent=(from&&to)?`พบ ${myEventsInRange(from,to).length} รายการ`:'';
+  const r=expMonthRange();
+  $('exp-count').textContent=r?`${r.months.length} เดือน (${r.months.length} หน้า) · กิจกรรมของคุณ ${myEventsInRange(r.from,r.to).length} รายการ`:'กรุณาเลือกช่วงเดือนให้ถูกต้อง (ไม่เกิน 12 เดือน)';
 }
 function openExportModal(){
-  const y=state.calYear,m=state.calMonth,pad=n=>String(n).padStart(2,'0');
-  $('exp-from').value=`${y}-${pad(m+1)}-01`;
-  $('exp-to').value=`${y}-${pad(m+1)}-${pad(new Date(y,m+1,0).getDate())}`;
+  const v=`${state.calYear}-${String(state.calMonth+1).padStart(2,'0')}`;
+  $('exp-from').value=v;$('exp-to').value=v;
   $('exp-from').onchange=$('exp-to').onchange=updateExportCount;
   updateExportCount();
   openModal('ev-export-modal');
 }
+function expMonthPage(y,m,evs,who){
+  const pad=n=>String(n).padStart(2,'0');
+  const first=new Date(y,m-1,1),last=new Date(y,m,0);
+  const weeks=Math.ceil((first.getDay()+last.getDate())/7);
+  let rows='';
+  for(let w=0;w<weeks;w++){
+    rows+='<tr>';
+    for(let i=0;i<7;i++){
+      const d=new Date(y,m-1,1-first.getDay()+w*7+i);
+      const ds=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+      const inMonth=d.getMonth()===m-1;
+      let body='';
+      if(inMonth){
+        if(typeof HOLIDAY_SET!=='undefined'&&HOLIDAY_SET.has(ds))body+='<div class="hol">วันหยุดบริษัท</div>';
+        body+=evs.filter(e=>e.date===ds).map(e=>{
+          const t=(e.time_start?e.time_start.substring(0,5)+' ':'')+(e.title||EV_LABEL[e.type]||e.type||'');
+          return `<div class="ev${EXP_LEAVE_TYPES[e.type]?' lv':''}">${_esc(t)}</div>`;
+        }).join('');
+      }
+      rows+=`<td class="${inMonth?'':'out'}${(i===0||i===6)?' wk':''}"><div class="dn">${d.getDate()}</div>${body}</td>`;
+    }
+    rows+='</tr>';
+  }
+  return `<section class="pg"><h1>${EXP_MONTHS_EN[m-1]} ${y}</h1><div class="who">${who}</div>
+<table class="cal w${weeks}"><thead><tr>${EXP_DAYS_EN.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></section>`;
+}
 function exportMyEventsPdf(){
-  const from=$('exp-from').value,to=$('exp-to').value;
-  if(!from||!to||from>to){alert('กรุณาเลือกช่วงวันที่ให้ถูกต้อง');return;}
-  const list=myEventsInRange(from,to);
-  if(!list.length){alert('ไม่มีกิจกรรมที่คุณบันทึกในช่วงวันที่นี้');return;}
-  const thDate=ds=>{const [y,mo,d]=ds.split('-').map(Number);return new Date(y,mo-1,d).toLocaleDateString('th-TH',{weekday:'short',day:'numeric',month:'short',year:'numeric'});};
-  const time=e=>e.time_start?`${e.time_start.substring(0,5)} - ${(e.time_end||'').substring(0,5)}`:'-';
-  const rows=list.map((e,i)=>`<tr><td class="c">${i+1}</td><td>${thDate(e.date)}</td><td class="c">${time(e)}</td><td>${_esc(EV_LABEL[e.type]||e.type||'')}</td><td>${_esc(e.title||'')}</td><td>${_esc(e.note||'')}</td></tr>`).join('');
+  const r=expMonthRange();
+  if(!r){alert('กรุณาเลือกช่วงเดือนให้ถูกต้อง (ไม่เกิน 12 เดือน)');return;}
+  const evs=myEventsInRange(r.from,r.to);
   const me=state.me||{};
+  const who=_esc(me.name||'')+(me.dept?' · '+_esc(me.dept):'');
   const w=window.open('','_blank');
   if(!w){alert('เบราว์เซอร์บล็อกหน้าต่างใหม่ กรุณาอนุญาต pop-up แล้วลองอีกครั้ง');return;}
-  w.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>กิจกรรม ${_esc(me.name||'')} ${from} ถึง ${to}</title>
+  w.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>Calendar ${_esc(me.name||'')} ${r.from.slice(0,7)}${r.months.length>1?' - '+r.to.slice(0,7):''}</title>
 <style>
-@page{size:A4;margin:14mm}
-body{font-family:'Sarabun','Tahoma',sans-serif;color:#222;font-size:13px;margin:0}
-.hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #0f2c6f;padding-bottom:8px;margin-bottom:12px}
-h1{font-size:18px;margin:0;color:#0f2c6f}
-.sub{color:#555;font-size:12px;margin-top:3px}
-table{width:100%;border-collapse:collapse}
-th,td{border:1px solid #bbb;padding:5px 7px;vertical-align:top;text-align:left}
-th{background:#eef2fa;color:#0f2c6f;font-size:12px}
-td.c,th.c{text-align:center;white-space:nowrap}
-tr{page-break-inside:avoid}
-.ft{margin-top:10px;font-size:11px;color:#777;display:flex;justify-content:space-between}
+@page{size:A4 landscape;margin:8mm}
+*{box-sizing:border-box}
+body{font-family:'Sarabun','Tahoma',sans-serif;color:#222;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pg{page-break-after:always;break-after:page}
+.pg:last-child{page-break-after:auto;break-after:auto}
+h1{text-align:center;font-size:30px;font-weight:800;letter-spacing:1px;margin:0}
+.who{text-align:center;font-size:11px;color:#666;margin:0 0 6px}
+table.cal{width:100%;border-collapse:collapse;table-layout:fixed}
+.cal th{background:#404040;color:#fff;font-size:11px;font-weight:700;padding:4px 0;border:1px solid #404040;letter-spacing:.5px}
+.cal td{border:1px solid #8f8f8f;vertical-align:top;padding:2px 4px;overflow:hidden}
+.cal.w4 td{height:40mm}.cal.w5 td{height:32mm}.cal.w6 td{height:26.5mm}
+.cal td.wk,.cal td.out{background:#d9d9d9}
+.dn{text-align:right;font-size:10px;color:#444}
+.out .dn{color:#9a9a9a}
+.hol{color:#c00000;font-weight:700;font-size:11px;text-align:center;margin-top:2px}
+.ev{font-size:10px;line-height:1.25;margin-top:2px;word-break:break-word}
+.ev.lv{background:#c9daf8;padding:1px 3px}
 .tip{background:#fff8e1;border:1px solid #f0d68a;padding:8px 10px;border-radius:6px;margin-bottom:12px;font-size:12px}
+@media screen{body{padding:20px;max-width:1150px;margin:0 auto}.pg{margin-bottom:28px}}
 @media print{.tip{display:none}}
-@media screen{body{padding:20px;max-width:1000px;margin:0 auto}}
 </style></head><body>
-<div class="tip">หน้าต่างพิมพ์จะเปิดขึ้นเอง — เลือกเครื่องพิมพ์เป็น <b>"Save as PDF"</b> แล้วกด Save</div>
-<div class="hd"><div><h1>รายการกิจกรรม / ปฏิทินการทำงาน</h1>
-<div class="sub">${_esc(me.name||'')}${me.dept?' · '+_esc(me.dept):''}</div></div>
-<div class="sub">ช่วงวันที่ ${thDate(from)} – ${thDate(to)}</div></div>
-<table><thead><tr><th class="c">#</th><th>วันที่</th><th class="c">เวลา</th><th>ประเภท</th><th>ชื่อกิจกรรม</th><th>หมายเหตุ</th></tr></thead><tbody>${rows}</tbody></table>
-<div class="ft"><span>รวม ${list.length} รายการ</span><span>EARTH (THAILAND) Intranet · พิมพ์เมื่อ ${new Date().toLocaleString('th-TH')}</span></div>
+<div class="tip">หน้าต่างพิมพ์จะเปิดขึ้นเอง — เลือกเครื่องพิมพ์เป็น <b>"Save as PDF"</b> แนวนอน (Landscape) แล้วกด Save</div>
+${r.months.map(([y,m])=>expMonthPage(y,m,evs,who)).join('')}
 <script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script>
 </body></html>`);
   w.document.close();
