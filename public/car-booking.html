@@ -66,7 +66,7 @@ a.nav-home:hover{background:#1D9E75;color:#fff;transform:scale(1.08)}
 
 /* SIDEBAR */
 .sidebar {
-  width: 190px; flex-shrink: 0;
+  width: 220px; flex-shrink: 0;
   background: var(--white);
   border-right: 1px solid var(--border);
   display: flex; flex-direction: column;
@@ -100,6 +100,7 @@ a.nav-home:hover{background:#1D9E75;color:#fff;transform:scale(1.08)}
   font-weight: 600;
 }
 .room-dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
+.car-ico { width: 42px; height: 20px; flex-shrink: 0; display: block; }
 .room-info { flex: 1; min-width: 0; }
 .room-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .room-cap { font-size: 10px; color: var(--muted); margin-top: 1px; }
@@ -140,6 +141,8 @@ a.nav-home:hover{background:#1D9E75;color:#fff;transform:scale(1.08)}
   flex-shrink: 0;
 }
 .room-badge-dot { width: 10px; height: 10px; border-radius: 50%; }
+.room-badge-dot.has-ico { width: 34px; height: 16px; border-radius: 0; background: none !important; }
+.room-badge-dot.has-ico .car-ico { width: 34px; height: 16px; }
 
 /* CALENDAR GRID */
 .cal-scroll { flex: 1; overflow-y: auto; padding: 12px 16px; }
@@ -401,7 +404,7 @@ a.nav-home:hover{background:#1D9E75;color:#fff;transform:scale(1.08)}
     </div>
     <div class="room-badge-bar" id="roomBadgeBar">
       <div class="room-badge-dot" id="badgeDot" style="background:#7C3AED"></div>
-      <span id="badgeText">สีลม - คันที่ 1 (รถบริษัท) — คลิกวันที่เพื่อจอง</span>
+      <span id="badgeText">สีลม - คันที่ 1 (Veloz · ทะเบียน 3649) — คลิกวันที่เพื่อจอง</span>
     </div>
     <div class="cal-scroll">
       <div class="cal-wrap">
@@ -556,14 +559,40 @@ a.nav-home:hover{background:#1D9E75;color:#fff;transform:scale(1.08)}
 <script>
 // ===== CONFIG =====
 const CARS = [
-  { name:'สีลม - คันที่ 1', note:'Veloz · ทะเบียน 3649', color:'#7C3AED', site:'office' },
-  { name:'โรงงาน 2 - คันที่ 1', note:'Yaris · ทะเบียน 6810', color:'#1D5FA5', site:'factory' },
-  { name:'โรงงาน 2 - คันที่ 2', note:'Veloz · ทะเบียน 9621', color:'#1D9E75', site:'factory' },
+  { name:'สีลม - คันที่ 1', note:'Veloz · ทะเบียน 3649', color:'#7C3AED', site:'office', type:'mpv' },
+  { name:'โรงงาน 2 - คันที่ 1', note:'Yaris · ทะเบียน 6810', color:'#1D5FA5', site:'factory', type:'hatch' },
+  { name:'โรงงาน 2 - คันที่ 2', note:'Veloz · ทะเบียน 9621', color:'#1D9E75', site:'factory', type:'mpv' },
   // เพิ่มต่อท้ายเท่านั้น (car_idx ในฐานข้อมูลอ้างอิงตามลำดับในอาร์เรย์นี้ ห้ามแทรกหรือสลับ)
-  { name:'สีลม - คันที่ 2', note:'Veloz · ทะเบียน 8303', color:'#D97706', site:'office' },
-  { name:'สีลม - คันที่ 3', note:'Honda · ทะเบียน 1930', color:'#DB2777', site:'office' },
+  { name:'สีลม - คันที่ 2', note:'Veloz · ทะเบียน 8303', color:'#D97706', site:'office', type:'mpv' },
+  { name:'สีลม - คันที่ 3', note:'Honda · ทะเบียน 1930', color:'#DB2777', site:'office', type:'sedan' },
 ];
 const SITE_LABELS = { office:'สำนักงาน', factory:'โรงงาน' };
+
+// ไอคอนรถแบบเงา (วาดเอง ไม่ใช่รูปจริง) — สีตัวรถตามสีประจำคัน
+const CAR_SHAPES = {
+  mpv: { // Veloz: 7 ที่นั่ง หลังคายาว
+    body: 'M3 23V9q0-4 4-4h33q3 0 5 2l6 6 8 1.5q3 .5 3 3.5v5z',
+    win:  'M7 13V8h12v5zM21 13V8h12v5zM35 13V8h6q1.5 0 2.5 1l3.5 4z',
+    wheels: [14, 51] },
+  hatch: { // Yaris: แฮตช์แบ็ก ท้ายตัด
+    body: 'M5 23V12q0-3 3-3.5l6-1.5q3-.5 6-.5h16q3 0 5 2l7 5.5 9 1.5q3 .5 3 3.5v4z',
+    win:  'M9 14v-4q0-1 2-1h11v5zM24 14V9h11q2 0 3.5 1.5L43 14z',
+    wheels: [16, 49] },
+  sedan: { // Honda: ซีดาน มีท้าย
+    body: 'M4 23v-5q0-2 3-2.5L18 14l7-6q1-1 3-1h14q2 0 3.5 1.5L51 14l8 1q2 .5 2 3v5z',
+    win:  'M21 14l6-5h7v5zM36 14V9h6q1 0 2 1l4 4z',
+    wheels: [15, 50] },
+};
+function carSvg(type, color) {
+  const c = CAR_SHAPES[type] || CAR_SHAPES.mpv;
+  const w = c.wheels.map(x => `<circle cx="${x}" cy="23" r="5" fill="#2b2b2b"/><circle cx="${x}" cy="23" r="2" fill="#cfcfcf"/>`).join('');
+  return `<svg class="car-ico" viewBox="0 0 64 29" aria-hidden="true"><path d="${c.body}" fill="${color}"/><path d="${c.win}" fill="#fff" fill-opacity=".85"/>${w}</svg>`;
+}
+CARS.forEach((car, i) => {
+  const dot = document.querySelector('#rb' + i + ' .room-dot');
+  if (dot) dot.outerHTML = carSvg(car.type, car.color);
+});
+(function(){ const bd = document.getElementById('badgeDot'); if (bd) { bd.classList.add('has-ico'); bd.innerHTML = carSvg(CARS[0].type, CARS[0].color); } })();
 
 // ===== STATE =====
 let curDate   = new Date();
@@ -589,7 +618,9 @@ function selectCar(idx) {
   const rm = CARS[idx];
   selCar = idx;
   document.querySelectorAll('.room-btn').forEach(b => b.classList.toggle('active', b.id === 'rb'+idx));
-  document.getElementById('badgeDot').style.background = rm.color;
+  const bd = document.getElementById('badgeDot');
+  bd.classList.add('has-ico');
+  bd.innerHTML = carSvg(rm.type, rm.color);
   document.getElementById('badgeText').textContent = `${rm.name} (${rm.note}) — คลิกวันที่เพื่อจอง`;
   renderView();
   if (window.innerWidth <= 640) document.getElementById('roomSidebar').classList.remove('open');
