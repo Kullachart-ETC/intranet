@@ -239,6 +239,7 @@ body:has(#page-board.active){background:#0f3460}
 .day-cell.today .day-num{background:#1A5FA8;color:#fff;border-radius:50%;width:18px;height:18px;display:flex;align-items:center;justify-content:center}
 .day-cell.holiday{background:#ececec}
 .hol-tag{font-size:10px;color:#666;font-weight:600;margin-bottom:2px}
+.work-tag{font-size:10px;color:#1D5FA5;background:#dcebfa;border-radius:4px;padding:1px 4px;font-weight:600;margin-bottom:2px}
 .mt-chip{display:flex;align-items:center;gap:3px;font-size:10px;font-weight:600;padding:1px 4px;border:1px solid;border-radius:4px;margin-bottom:1px;background:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mt-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:11px;color:#555}
 .mt-legend span{display:inline-flex;align-items:center;gap:4px}
@@ -985,7 +986,8 @@ function renderCal(){
     const evs=state.events.filter(e=>e.date===ds&&(state.selectedEmp===null||e.emp_idx===state.selectedEmp));
     const isHol=typeof HOLIDAY_SET!=='undefined'&&HOLIDAY_SET.has(ds);
     const mts=(typeof MEETINGS_BY_DATE!=='undefined'&&MEETINGS_BY_DATE[ds])||[];
-    const extra=(isHol?'<div class="hol-tag">วันหยุดบริษัท</div>':'')+mts.map(k=>{const t=MEETING_TYPES[k];return`<div class="mt-chip" style="border-color:${t.color};color:${t.color}" title="${t.label}">${meetingShapeSvg(k,11)}${t.short}</div>`;}).join('');
+    const isWork=typeof WORKDAY_SET!=='undefined'&&WORKDAY_SET.has(ds);
+    const extra=(isHol?'<div class="hol-tag">วันหยุดบริษัท</div>':'')+(isWork?'<div class="work-tag" title="วันหยุดนักขัตฤกษ์ที่เปลี่ยนเป็นวันทำงาน">เปลี่ยนเป็นวันทำงาน</div>':'')+mts.map(k=>{const t=MEETING_TYPES[k];return`<div class="mt-chip" style="border-color:${t.color};color:${t.color}${t.fill?';background:'+t.fill+'55':''}" title="${t.label}">${meetingShapeSvg(k,11)}${t.short}</div>`;}).join('');
     html+=`<div class="day-cell${isToday?' today':''}${isHol?' holiday':''}" onclick="pickDate('${ds}')"><div class="day-num">${d}</div>${extra}${evs.map(e=>{const emp=state.employees[e.emp_idx]||{};const color=state.selectedEmp===null?(emp.color||'#888'):(EV_COLOR[e.type]||'#888');const timeStr=e.time_start?e.time_start.substring(0,5):'';
       const evTitle=e.title||EV_LABEL[e.type]||e.type;
       const label=state.selectedEmp===null?(emp.name||'').split(' ')[0]:(timeStr?timeStr+' '+evTitle:evTitle);
@@ -993,7 +995,7 @@ function renderCal(){
   }
   $('cal-grid').innerHTML=html;
   const lg=$('mt-legend');
-  if(lg&&!lg.dataset.done&&typeof MEETING_TYPES!=='undefined'){lg.innerHTML=Object.keys(MEETING_TYPES).map(k=>`<span>${meetingShapeSvg(k,13)}${MEETING_TYPES[k].label}</span>`).join('')+'<span><i class="hol-sw"></i>วันหยุดบริษัท</span>';lg.dataset.done='1';}
+  if(lg&&lg.dataset.year!==String(state.calYear)&&typeof MEETING_TYPES!=='undefined'){const yr=state.calYear+'-';lg.innerHTML=Object.keys(MEETING_TYPES).filter(k=>(COMPANY_MEETINGS[k]||[]).some(x=>x.startsWith(yr))).map(k=>`<span>${meetingShapeSvg(k,13)}${MEETING_TYPES[k].label}</span>`).join('')+'<span><i class="hol-sw"></i>วันหยุดบริษัท</span>';lg.dataset.year=String(state.calYear);}
 }
 function changeMonth(d){state.calMonth+=d;if(state.calMonth<0){state.calMonth=11;state.calYear--;}if(state.calMonth>11){state.calMonth=0;state.calYear++;}renderCal();}
 // ===== Export ปฏิทินรายเดือน (เฉพาะกิจกรรมที่ตัวเองบันทึก + วันหยุดบริษัท) เป็น PDF ผ่านหน้าพิมพ์ของเบราว์เซอร์ → Save as PDF =====
